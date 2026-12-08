@@ -18,7 +18,7 @@ export function BackupControls({ onRestore }: { onRestore: () => void }) {
   async function restore(f: File) {
     const result = await importBackupFile(f, conflicts =>
       window.confirm('Replace these differing local records?\n\n' + conflicts.join('\n')));
-    setMessage(result ? `Restored ${result.videos} videos and ${result.items} items.` : 'Import cancelled.');
+    setMessage(result ? `Restored ${result.videos} videos and ${result.items} items${result.lists ? ' and '+result.lists+' practice lists' : ''}.` : 'Import cancelled.');
     if (result) onRestore();
   }
   return <section className="pr-backup" aria-labelledby="pr-backup-h"><h2 id="pr-backup-h">Share &amp; backup</h2>

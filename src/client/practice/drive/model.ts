@@ -1,9 +1,16 @@
 import { z } from 'zod';
+import { ruleSchema, routineItemSchema, routineSchema, type Routine } from '../routineSchema';
 import type { Backup } from '../api';
 import { MIN_LOOP_MS, newPracticeVideo } from '../../../shared/practice';
 import { normalizeTag, MAX_TAGS } from '../../../shared/practiceLibrary';
 
+export const listEntity = (id: string) => '@list:' + id;
+export const isListEntity = (id: string) => id.startsWith('@list:');
 type Field =
+  | 'listName'
+  | 'listRule'
+  | 'listItems'
+  | 'listEntry'
   | 'present'
   | 'title'
   | 'channel'
@@ -23,9 +30,13 @@ const ms = z.number().int().nonnegative().safe();
 const uuid = z.uuid();
 const pathSchema = z.tuple(
   [
-    z.string().regex(/^[\w-]{11}$/),
+    z.string().refine((key) => /^[\w-]{11}$/.test(key) || (isListEntity(key) && key.length > 6)),
     z.string().min(1).nullable(),
     z.enum([
+      'listEntry',
+      'listName',
+      'listRule',
+      'listItems',
       'present',
       'title',
       'channel',
@@ -71,9 +82,29 @@ export function validateBatch(raw: unknown): Batch {
     const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing'];
     const videoFields = ['present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
     let valid =
-      (item === null ? videoFields : itemFields).includes(field) &&
-      p.length === (field === 'tag' ? 4 : 3);
-    if (field === 'tag') valid &&= !!tag && normalizeTag(tag) === tag && typeof value === 'boolean';
+      (isListEntity(p[0])
+        ? item === null &&
+          ['present', 'listName', 'listRule', 'listItems', 'listEntry'].includes(field)
+        : (item === null ? videoFields : itemFields).includes(field)) &&
+      p.length === (field === 'tag' || field === 'listEntry' ? 4 : 3);
+    if (field === 'listRule')
+      valid &&= typeof value === 'string' && ruleSchema.safeParse(JSON.parse(value)).success;
+    else if (field === 'listItems')
+      valid &&=
+        typeof value === 'string' &&
+        z
+          .array(z.string().min(1))
+          .refine((keys) => new Set(keys).size === keys.length)
+          .safeParse(JSON.parse(value)).success;
+    else if (field === 'listEntry')
+      valid &&=
+        !!tag &&
+        (value === false ||
+          (typeof value === 'string' && routineItemSchema.parse(JSON.parse(value)).key === tag));
+    else if (field === 'listName')
+      valid &&= typeof value === 'string' && value.length > 0 && value.length <= 80;
+    else if (field === 'tag')
+      valid &&= !!tag && normalizeTag(tag) === tag && typeof value === 'boolean';
     else if (field === 'present') valid &&= typeof value === 'boolean';
     else if (field === 'timing')
       valid &&= Array.isArray(value) && (value[1] === null || value[1] - value[0] >= MIN_LOOP_MS);
@@ -108,17 +139,37 @@ export function project(b: Backup): Projection {
       put('artist', row.artist ?? '');
     }
   }
+  for (const list of b.lists ?? []) {
+    const entity = listEntity(list.id);
+    fields.set(keyOf(entity, null, 'present'), true);
+    for (const item of list.items)
+      fields.set(
+        keyOf(entity, null, 'listEntry', item.key),
+        JSON.stringify(routineItemSchema.parse(item)),
+      );
+    fields.set(keyOf(entity, null, 'listName'), list.name);
+    fields.set(keyOf(entity, null, 'listRule'), JSON.stringify(ruleSchema.parse(list.rule)));
+    fields.set(
+      keyOf(entity, null, 'listItems'),
+      JSON.stringify(list.items.map((item) => item.key)),
+    );
+  }
   return fields;
 }
 
-export function makeBatch(before: Projection, after: Projection, registers: Registers): Batch | null {
+export function makeBatch(
+  before: Projection,
+  after: Projection,
+  registers: Registers,
+): Batch | null {
   const changes: Projection = new Map();
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const value = after.get(key);
     if (same(value, before.get(key))) continue;
     const [video, item, field] = pathOf(key);
     const present = keyOf(video, item, 'present');
-    if (value === undefined && field !== 'present' && field !== 'tag') continue;
+    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry')
+      continue;
     changes.set(key, value ?? false);
     // Touch existence so a concurrent delete and child edit remain reviewable.
     if (after.has(present)) changes.set(present, true);
@@ -150,6 +201,7 @@ export function applyBatch(registers: Registers, batch: Batch) {
 }
 
 export interface Conflict {
+  descriptions?: string[];
   displayed?: Value;
   excessTags?: boolean;
   key: string;
@@ -183,13 +235,20 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     }
     chosen.set(key, value);
   }
+  const lists: Routine[] = [];
   const videos: Backup['videos'] = [],
     items: Backup['items'] = [];
   const oldVideos = new Map(local.videos.map((v) => [v.videoId, v]));
   const oldItems = new Map(local.items.map((i) => [JSON.stringify([i.videoId, i.id]), i]));
+  const listEntries = new Map<string, Map<string, Routine['items'][number]>>();
   const tags = new Map<string, string[]>();
   for (const [key, value] of chosen) {
     const [v, i, field, t] = pathOf(key);
+    if (field === 'listEntry' && typeof value === 'string' && t) {
+      const entries = listEntries.get(v) ?? new Map();
+      entries.set(t, routineItemSchema.parse(JSON.parse(value)));
+      listEntries.set(v, entries);
+    }
     if (field === 'tag' && value && t) {
       const entity = JSON.stringify([v, i]),
         list = tags.get(entity) ?? [];
@@ -201,6 +260,21 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     const [videoId, id, field] = pathOf(key);
     if (field !== 'present' || !present || !chosen.get(keyOf(videoId, null, 'present'))) continue;
     const get = (f: Field) => chosen.get(keyOf(videoId, id, f));
+    if (isListEntity(videoId)) {
+      const entries = listEntries.get(videoId) ?? new Map<string, Routine['items'][number]>();
+      // Concurrent appends remain present whichever order the user selects.
+      const order = new Set<string>(JSON.parse(String(get('listItems'))));
+      for (const key of [...entries.keys()].sort()) order.add(key);
+      lists.push(
+        routineSchema.parse({
+          id: videoId.slice(6),
+          name: get('listName'),
+          rule: JSON.parse(String(get('listRule'))),
+          items: [...order].flatMap((key) => entries.get(key) ?? []),
+        }),
+      );
+      continue;
+    }
     const createdAt = get('createdAt') as string;
     if (!createdAt) throw new Error('The Drive library is missing a creation date.');
     let list = tags.get(JSON.stringify([videoId, id]))?.sort();
@@ -248,6 +322,27 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     if (v.lastLoopId && !active.has(JSON.stringify([v.videoId, v.lastLoopId]))) v.lastLoopId = null;
   for (const c of conflicts) {
     const [v, i, field] = pathOf(c.key);
+    if (isListEntity(v)) {
+      if (field === 'listItems')
+        c.descriptions = c.values.map(
+          (raw) =>
+            (JSON.parse(String(raw)) as string[])
+              .map((key, i) => i + 1 + '. ' + (listEntries.get(v)?.get(key)?.name ?? key))
+              .join('\n') || '(empty list)',
+        );
+      c.label =
+        'Practice list · ' +
+        (chosen.get(keyOf(v, null, 'listName')) || v.slice(6)) +
+        ' · ' +
+        ({
+          listName: 'name',
+          listRule: 'advance rule',
+          listItems: 'passage order',
+          listEntry: 'passage ' + (listEntries.get(v)?.get(pathOf(c.key)[3] ?? '')?.name ?? ''),
+          present: 'deletion',
+        }[field as string] ?? field);
+      continue;
+    }
     const video = chosen.get(keyOf(v, null, 'title')) || v;
     const name = i === null ? video : video + ' · ' + (chosen.get(keyOf(v, i, 'name')) || i);
     c.label =
@@ -260,7 +355,13 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
           : field);
   }
   return {
-    backup: { format: 'LoopMe', version: 1, videos, items } as Backup,
+    backup: {
+      format: 'LoopMe',
+      version: lists.length ? 2 : 1,
+      videos,
+      items,
+      ...(lists.length ? { lists } : {}),
+    } as Backup,
     conflicts: conflicts.filter((c) => {
       const [v, i] = pathOf(c.key);
       return chosen.get(keyOf(v, null, 'present')) && chosen.get(keyOf(v, i, 'present'));

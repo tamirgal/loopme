@@ -2,7 +2,7 @@ import { emptyHead, parseHead, type Head, type Ledger, type BlobRef } from './ge
 import { digestText } from './checkpoint';
 import { MAX_CHECKPOINT_BYTES, type CheckpointStorage } from './checkpoint';
 import { namespace } from '../../../shared/deployment';
-import { MAX_BYTES, validateBatch, type Batch } from './model';
+import { MAX_BYTES, isListEntity, pathOf, validateBatch, type Batch } from './model';
 import {
   replayOrder,
   type Account,
@@ -211,9 +211,12 @@ export class GoogleDrive implements Transport {
           'Legacy Drive edits changed after migration. Sync is paused and all source files are retained.',
         );
     };
-    const trialInterval=Number(import.meta.env.VITE_DRIVE_COMPACTION_INTERVAL);
+    const trialInterval = Number(import.meta.env.VITE_DRIVE_COMPACTION_INTERVAL);
     const ledger: Ledger = {
-      rolloverInterval:trial && Number.isInteger(trialInterval) && trialInterval>=3 && trialInterval<=256 ? trialInterval : undefined,
+      rolloverInterval:
+        trial && Number.isInteger(trialInterval) && trialInterval >= 3 && trialInterval <= 256
+          ? trialInterval
+          : undefined,
       reserve: () => this.reserve(),
       load: async () => {
         const { text, revision } = await this.versioned(target);
@@ -437,7 +440,7 @@ export class GoogleDrive implements Transport {
         await this.request(ROOT + '/changes/startPageToken')
       ).json();
       if (!startPageToken) throw new Error('Google Drive did not return a changes cursor.');
-      const files = await this.entries('edits');
+      const files = (await Promise.all([this.entries('edits'), this.entries('list-edits')])).flat();
       this.cache = new Map(files.map((f) => [f.id, f]));
       this.cursor = startPageToken;
     }
@@ -464,7 +467,8 @@ export class GoogleDrive implements Transport {
         const f: Entry | undefined = change.file;
         if (!f || change.removed || f.appProperties?.loopme !== marker || !f.ownedByMe)
           cache.delete(change.fileId);
-        else if (f.appProperties.kind === 'edits') cache.set(change.fileId, f);
+        else if (f.appProperties.kind === 'edits' || f.appProperties.kind === 'list-edits')
+          cache.set(change.fileId, f);
         else if (f.appProperties.kind === 'folder' && f.trashed)
           throw new Error('Restore the LoopMe folder from Drive trash.');
       }
@@ -538,7 +542,13 @@ export class GoogleDrive implements Transport {
     return validateBatch(JSON.parse(await this.readText(id, MAX_BYTES)));
   }
   async create(id: string, batch: Batch) {
-    return this.upload(id, 'Changes ' + batch.id + '.json', 'edits', JSON.stringify(batch), {});
+    return this.upload(
+      id,
+      'Changes ' + batch.id + '.json',
+      isListEntity(pathOf(batch.writes[0].key)[0]) ? 'list-edits' : 'edits',
+      JSON.stringify(batch),
+      {},
+    );
   }
   private async upload(
     id: string,

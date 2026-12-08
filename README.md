@@ -48,7 +48,7 @@ Use **Export file** on the home screen to back up your loops, bookmarks, notes a
 
 ### Automatic Google Drive sync
 
-On a deployment configured for Google Drive, open **Share & backup → Google Drive sync → Connect Google Drive** on each device and use the same account. Saved videos, passages, notes and tags sync while LoopMe is open and authorized. A visible status shows when edits are waiting, when Google needs you to reconnect, and when competing edits need review. Select the status in the header for account details, conflict review or manual sync. **Disconnect** turns sync off for that browser profile. For local testing, follow the [Google Drive setup and two-client test guide](docs/google-drive-testing.md).
+On a deployment configured for Google Drive, open **Share & backup → Google Drive sync → Connect Google Drive** on each device and use the same account. Saved videos, passages, notes, tags and practice lists (including order and advance rules) sync while LoopMe is open and authorized. A visible status shows when edits are waiting, when Google needs you to reconnect, and when competing edits need review. Select the status in the header for account details, conflict review or manual sync. **Disconnect** turns sync off for that browser profile. For local testing, follow the [Google Drive setup and two-client test guide](docs/google-drive-testing.md).
 
 ## Development and hosting
 

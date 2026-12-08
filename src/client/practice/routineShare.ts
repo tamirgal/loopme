@@ -4,11 +4,7 @@ import type { LibraryEntry } from '../../shared/practiceLibrary';
 import { changeList, type Routine } from './routines';
 import { decodeShareBytes, encodeShareBytes } from './shareLink';
 
-const count = z.int().min(1).max(999);
-const rule = z.union([
-  z.object({ mode: z.literal(['once', 'manual']) }),
-  z.object({ mode: z.literal(['passes', 'minutes']), count }),
-]);
+import { ruleSchema as rule } from './routineSchema';
 const passage = z.object({
   name: z.string().min(1), videoId: z.string().regex(/^[\w-]{11}$/), videoTitle: z.string(),
   startMs: z.int().nonnegative(), endMs: z.int().positive(), rule: rule.optional(),

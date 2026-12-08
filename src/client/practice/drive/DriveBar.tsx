@@ -42,6 +42,7 @@ export function DriveBar({
   const approval = useRef<((ok: boolean) => void) | null>(null);
   const [preview, setPreview] = useState<{
     email: string;
+    lists: number;
     videos: number;
     items: number;
     existing: boolean;
@@ -291,6 +292,7 @@ export function DriveBar({
             email: account.email,
             videos: local.videos.length,
             items: local.items.length,
+            lists: local.lists?.length ?? 0,
             existing: !!remote.length,
           });
         });
@@ -513,7 +515,11 @@ export function DriveBar({
             </p>
             <p>
               {preview.videos} {preview.videos === 1 ? 'video' : 'videos'} and {preview.items}{' '}
-              {preview.items === 1 ? 'passage' : 'passages'} on this device.{' '}
+              {preview.items === 1 ? 'passage' : 'passages'}
+              {preview.lists
+                ? ' and ' + preview.lists + ' practice ' + (preview.lists === 1 ? 'list' : 'lists')
+                : ''}{' '}
+              on this device.{' '}
               {preview.existing
                 ? 'Your Drive library will be merged. You can review competing edits.'
                 : 'New changes will sync to your Drive.'}

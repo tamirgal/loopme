@@ -71,8 +71,9 @@ export function RecoveryReview({
         <fieldset disabled={busy} className="drive-recovery">
           <p>
             On this device: {preview.device.videos.length} videos, {preview.device.items.length}{' '}
-            passages. In Drive: {preview.remote.videos.length} videos, {preview.remote.items.length}{' '}
-            passages.
+            passages and {preview.device.lists?.length ?? 0} practice lists. In Drive:{' '}
+            {preview.remote.videos.length} videos, {preview.remote.items.length} passages and{' '}
+            {preview.remote.lists?.length ?? 0} practice lists.
           </p>
           <button onClick={backup}>Export local backup</button>
           {journal ? (
@@ -88,7 +89,8 @@ export function RecoveryReview({
                   : selected.length + ' choices selected for import.'}{' '}
                 This device will adopt{' '}
                 {confirm === 'replace' ? preview.remote.items.length : plan.library.items.length}{' '}
-                passages. Unselected device-only content will leave its active library.
+                passages and {preview.remote.lists?.length ?? 0} practice lists. Unselected
+                device-only content will leave its active library.
               </p>
               <button onClick={() => setConfirm(null)}>Back to choices</button>
               <button onClick={() => void run(() => apply(confirm === 'replace' ? {} : choices))}>
@@ -98,7 +100,7 @@ export function RecoveryReview({
           ) : (
             <>
               <label>
-                Find a video or passage
+                Find a video, passage or list
                 <input
                   type="search"
                   value={filter}
@@ -169,7 +171,7 @@ export function RecoveryReview({
                         {r.addition ? 'Add to Drive' : 'Use device version'}
                       </option>
                     )}
-                    {r.both && <option value="both">Keep both passages</option>}
+                    {r.both && <option value="both">Keep both versions</option>}
                   </select>
                 </details>
               ))}

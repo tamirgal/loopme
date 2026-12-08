@@ -19,6 +19,7 @@ import { planRecovery, recoveryFingerprint, type RecoveryChoice } from './recove
 import { validateBackup, type Backup, type driveStore } from '../api';
 import {
   applyBatch,
+  isListEntity,
   makeBatch,
   MAX_BYTES,
   pathOf,
@@ -99,6 +100,13 @@ function check(state: SyncState | undefined, session: string): SyncState {
   return state;
 }
 function enqueue(s: SyncState, b: Batch) {
+  // Older clients can continue syncing passages while ignoring the newer list files.
+  const listWrites = b.writes.filter((w) => isListEntity(pathOf(w.key)[0]));
+  if (listWrites.length && listWrites.length !== b.writes.length) {
+    enqueue(s, { ...b, writes: b.writes.filter((w) => !isListEntity(pathOf(w.key)[0])) });
+    enqueue(s, { ...b, id: crypto.randomUUID(), writes: listWrites });
+    return;
+  }
   if (new Blob([JSON.stringify(b)]).size > MAX_BYTES) {
     // Partition large imports at video boundaries so each file can stand on its own.
     const videos = new Map<string, Batch['writes']>();
@@ -358,8 +366,14 @@ function emptyLibrary(): Backup {
 async function readConfirmed(ledger: Ledger, p: Published) {
   const registers = await readBase(ledger, p.head);
   const seen = new Set(Object.values(registers).flatMap((c) => Object.keys(c)));
+  let bytes = 0;
   for (const entry of p.head.tail) {
-    const batch = validateBatch(JSON.parse(await checkedRead(ledger, entry.ref)));
+    const text = await checkedRead(ledger, entry.ref);
+    const size = new Blob([text]).size;
+    bytes += size;
+    if (size > MAX_BYTES || bytes > MAX_HISTORY_BYTES)
+      throw new Error('Drive changes exceed the supported replay size. Your library is retained.');
+    const batch = validateBatch(JSON.parse(text));
     if (batch.id !== entry.batch || seen.has(batch.id))
       throw new Error('Invalid Drive generation tail.');
     for (const w of batch.writes)
@@ -464,7 +478,10 @@ export async function syncLedger(
       s.lastSync = Date.now();
       return { state: s, result: null };
     });
-  } else if (h.preparing || (h.tail.length >= (ledger.rolloverInterval??CHECKPOINT_INTERVAL) && !initial.recoveryImport)) {
+  } else if (
+    h.preparing ||
+    (h.tail.length >= (ledger.rolloverInterval ?? CHECKPOINT_INTERVAL) && !initial.recoveryImport)
+  ) {
     await rollover(ledger, p, confirmed, guard);
     // Adopt through the same recovery gate if any local edits raced rollover.
     const next = await ledger.load();
@@ -554,6 +571,8 @@ export async function applyRecovery(
       throw new Error('The library changed. Refresh the review before applying.');
     const { library } = planRecovery(local, preview.remote, new Set(preview.locked), choices);
     const batch = makeBatch(project(preview.remote), project(validateBackup(library)), registers);
+    if (batch && new Blob([JSON.stringify(batch)]).size > MAX_BYTES)
+      throw new Error('Selected changes exceed the 4 MiB upload limit. Review fewer entries.');
     s.recoveryImport = {
       id: crypto.randomUUID(),
       source: preview.source,
@@ -691,7 +710,7 @@ export function resolveMany(store: Store, session: string, decisions: Decision[]
               key !== conflict.key &&
               v === videoId &&
               (itemId === null || i === itemId) &&
-              (f === 'present' || f === 'tag')
+              (f === 'present' || f === 'tag' || f === 'listEntry')
             ) {
               writes.push({ key, value: false, replaces: Object.keys(candidates) });
             }

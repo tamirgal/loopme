@@ -130,6 +130,14 @@ def connect(page, reconnect=False, conflict=False):
     close_settings(page)
 
 
+def create_practice_list(page, url, name):
+    page.goto(url+"#/lists")
+    page.get_by_role("button",name="New list",exact=False).click()
+    page.get_by_role("textbox",name="List name").fill(name)
+    page.get_by_role("button",name="Create list").click()
+    expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible()
+
+
 def run(browser, url, trial=False):
     mock = Drive()
     contexts = []
@@ -193,8 +201,7 @@ def run(browser, url, trial=False):
             assert len(root["body"]["tail"]) >= 2
             phone_ctx = phone.context
             phone.close()
-            laptop.goto(url+"#/video/ccccccccccc?sim=1")
-            laptop.get_by_test_id("save-loop").click()
+            create_practice_list(laptop,url,"Checkpoint practice list")
             for _ in range(3):
                 settings(laptop)
                 laptop.get_by_role("button",name="Sync now").click()
@@ -212,6 +219,13 @@ def run(browser, url, trial=False):
             expect(phone.get_by_role("heading",name="Review this device before syncing")).to_be_visible()
             phone.get_by_role("link",name="Stay paused").click()
             expect(phone.locator("[data-row]")).to_have_count(2)
+            settings(phone)
+            phone.get_by_role("button",name="Review local changes").click()
+            phone.get_by_role("button",name="Use Drive library on this device").click()
+            phone.get_by_role("button",name="Replace this device",exact=True).click()
+            expect(phone.locator(".drive-indicator")).to_have_text("Synced")
+            phone.goto(url+"#/lists")
+            expect(phone.get_by_role("button",name="Checkpoint practice list",exact=False)).to_be_visible()
             assert not errors, errors
             return
         phone.goto(url+"#/library")
@@ -286,6 +300,10 @@ def run(browser, url, trial=False):
         settings(laptop)
         laptop.get_by_role("button", name="Sync now").click()
         expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
+        phone.goto(url+"#/lists")
+        create_practice_list(laptop,url,"Synced practice list")
+        expect(phone.get_by_role("button",name="Synced practice list",exact=False)).to_be_visible(timeout=35000)
+        assert any(f["metadata"]["appProperties"]["kind"] == "list-edits" for f in mock.files.values())
         mock.failure = (401, "authError")
         settings(laptop)
         laptop.get_by_role("button", name="Sync now").click()

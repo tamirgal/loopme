@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { practiceApi } from './api';
 import { Brand } from './Brand';
 import { useThemeAttrs } from './theme';
+import {DriveControl} from './drive/DriveControl';
 import { changeList, readLists, ruleLabel, type Rule, type Routine } from './routines';
 import { createLibraryEngine } from './players';
 import { metronome } from './metronomeEngine';
@@ -140,7 +141,7 @@ export function PracticeLists({ route }: { route: string }) {
         .finally(() => { if (active) setLoading(false); });
       return () => { active = false; };
     }
-    Promise.all([readLists(), practiceApi.library()])
+    const refresh=()=>Promise.all([readLists(), practiceApi.library()])
       .then(([rows, entries]) => {
         if (active) {
           setLists(rows);
@@ -153,8 +154,10 @@ export function PracticeLists({ route }: { route: string }) {
       .finally(() => {
         if (active) setLoading(false);
       });
+    void refresh();
+    window.addEventListener('loopme-drive-applied',refresh);
     return () => {
-      active = false;
+      active = false;window.removeEventListener('loopme-drive-applied',refresh);
     };
   }, [shared, route]);
   async function write(target: string, update: (r: Routine) => void, create?: string, open = false) {
@@ -217,7 +220,7 @@ export function PracticeLists({ route }: { route: string }) {
     <main className="pr routine-page" {...theme}>
       <header className="pr-top">
         <Brand fallback={id ? '#/lists' : '#/'} />
-        <a href="#/library">Loop library</a>
+        <a href="#/library">Loop library</a><DriveControl/>
       </header>
       <div className="routine-body">
         <div className="routine-title"><h1>{list?.name ?? (id ? 'Practice list' : pending ? 'Add to list' : 'My lists')}</h1>

@@ -5,6 +5,8 @@ import { newPracticeVideo, nextLoopName, shelfItem, MIN_LOOP_MS, type PracticeLo
 import type { SyncState } from './drive/engine';
 import { namespace } from '../../shared/deployment';
 
+import { routineSchema, type Routine } from './routineSchema';
+
 const ms = z.number().int().safe().nonnegative();
 // Version 1 backups also accept compact UTC offsets. Preserve the original timestamp.
 const isoDate = z.iso.datetime({ offset: true });
@@ -29,9 +31,10 @@ const itemSchema = z.object({
   startMs: ms, endMs: ms.nullable(), createdAt: date, updatedAt: date,
 }).strict().refine(l => l.endMs === null || l.endMs - l.startMs >= MIN_LOOP_MS);
 const backupSchema = z.object({
-  format: z.literal('LoopMe'), version: z.literal(1), videos: boundedArray(videoSchema, 2_000, 'videos'),
+  format: z.literal('LoopMe'), version: z.literal([1,2]), lists:boundedArray(routineSchema, 2000, 'practice lists').optional(), videos: boundedArray(videoSchema, 2_000, 'videos'),
   items: boundedArray(itemSchema, 10_000, 'loops and bookmarks'),
 }).strict().superRefine((b, ctx) => {
+  if((b.version===1 && b.lists!==undefined) || (b.version===2 && !b.lists) || new Set(b.lists?.map(l=>l.id)).size!==(b.lists?.length??0))ctx.addIssue({code:'custom',message:'Invalid practice list collection.'});
   const ids = new Set(b.videos.map(v => v.videoId));
   const keys = new Set(b.items.map(i => JSON.stringify([i.videoId, i.id])));
   if (ids.size !== b.videos.length || keys.size !== b.items.length || b.items.some(i => !ids.has(i.videoId)))
@@ -40,19 +43,39 @@ const backupSchema = z.object({
 type Video = z.infer<typeof videoSchema>;
 type Item = z.infer<typeof itemSchema>;
 interface Schema extends DBSchema {
+  lists:{key:string;value:Routine};
+  migrations:{key:string;value:boolean};
   drive: {key: string; value: SyncState};
   videos: { key: string; value: Video };
   items: { key: [string, string]; value: Item; indexes: { byVideo: string } };
 }
 async function connect(name = namespace) {
-  const db = await openDB<Schema>(name, 2, { upgrade(db, old) {
+  const db = await openDB<Schema>(name, 3, { upgrade(db, old) {
     if (old < 1) {
       db.createObjectStore('videos', { keyPath: 'videoId' });
       db.createObjectStore('items', { keyPath: ['videoId', 'id'] }).createIndex('byVideo', 'videoId');
     }
+    if(old<3){db.createObjectStore('lists',{keyPath:'id'});db.createObjectStore('migrations');}
     if (old < 2) db.createObjectStore('drive');
   }, blocked() { window.dispatchEvent(new Event('loopme-storage-blocked')); }, blocking() { db.close(); connection = undefined; } });
-  return db;
+  // The released list editor used a separate database. Upgrading it fences older
+  // writers before reading the snapshot. The destination marker commits with all lists.
+  try {
+    if(!await db.get('migrations','lists-v1')){
+      const old=await openDB(name+'practice-lists',2,{upgrade(source){
+        if(!source.objectStoreNames.contains('lists'))source.createObjectStore('lists',{keyPath:'id'});
+      },blocked(){window.dispatchEvent(new Event('loopme-storage-blocked'));}});
+      let lists:Routine[];
+      try{lists=(await old.getAll('lists')).map(value=>routineSchema.parse(value));}finally{old.close();}
+      const tx=db.transaction(['migrations','lists'],'readwrite');
+      if(!await tx.objectStore('migrations').get('lists-v1')){
+        for(const list of lists)await tx.objectStore('lists').add(list);
+        await tx.objectStore('migrations').put(true,'lists-v1');
+      }
+      await tx.done;
+    }
+    return db;
+  }catch(error){db.close();throw error;}
 }
 let connection: ReturnType<typeof connect> | undefined;
 function database() {
@@ -62,10 +85,10 @@ function database() {
   });
 }
 type Mode = 'readonly' | 'readwrite';
-type Tx<M extends Mode = Mode> = IDBPTransaction<Schema, ['videos', 'items'], M>;
+type Tx<M extends Mode = Mode> = IDBPTransaction<Schema, ['videos', 'items', 'lists'], M>;
 async function transaction<T, M extends Mode>(mode: M, run: (tx: Tx<M>) => Promise<T>, libraryWrite = true) {
   const db = await database();
-  const tx = db.transaction(['videos', 'items'], mode);
+  const tx = db.transaction(['videos', 'items', 'lists'], mode);
   try {
     const result = await run(tx);
     await tx.done;
@@ -84,13 +107,18 @@ export function driveStore(dbName = namespace) {
     async state() { return (await db()).get('drive','sync'); },
     async update<T>(run: (state: SyncState | undefined, local: Backup) => {state: SyncState; library?: Backup; result: T}) {
       const database = await db();
-      const tx = database.transaction(['drive','videos','items'],'readwrite');
+      const tx = database.transaction(['drive','videos','items','lists'],'readwrite');
       const videos = tx.objectStore('videos'), items = tx.objectStore('items'), drive = tx.objectStore('drive');
       try {
-        const [state, currentVideos, currentItems] = await Promise.all([drive.get('sync'),videos.getAll(),items.getAll()]);
-        const {state:next,library,result} = run(state,{format:'LoopMe',version:1,videos:currentVideos,items:currentItems});
+        const lists=tx.objectStore('lists');
+        const [state, currentVideos, currentItems,currentLists] = await Promise.all([drive.get('sync'),videos.getAll(),items.getAll(),lists.getAll()]);
+        const {state:next,library,result} = run(state,libraryBackup(currentVideos,currentItems,currentLists));
         if (library) {
           const safe = validateBackup(library);
+          const nextLists=new Map(safe.lists?.map(l=>[l.id,l]));
+          const oldLists=new Map(currentLists.map(l=>[l.id,l]));
+          for(const l of currentLists)if(!nextLists.has(l.id))await lists.delete(l.id);
+          for(const [id,list] of nextLists)if(JSON.stringify(list)!==JSON.stringify(oldLists.get(id)))await lists.put(list);
           const videoIds = new Set(safe.videos.map(v => v.videoId));
           const itemKeys = new Set(safe.items.map(i => JSON.stringify([i.videoId,i.id])));
           for (const v of currentVideos) if (!videoIds.has(v.videoId)) await videos.delete(v.videoId);
@@ -125,12 +153,24 @@ export const assemble = (v: Video, items: Item[]): PracticeVideo => ({
 async function hydrated(tx: Tx, v: Video) {
   return assemble(v, await tx.objectStore('items').index('byVideo').getAll(v.videoId));
 }
-export const exportBackup = () => transaction('readonly', async tx => ({
-  format: 'LoopMe' as const, version: 1 as const,
-  videos: await tx.objectStore('videos').getAll(), items: await tx.objectStore('items').getAll(),
-}));
+export function libraryBackup(videos:Video[],items:Item[],lists:Routine[]):Backup{
+  return lists.length?{format:'LoopMe',version:2,videos,items,lists}:{format:'LoopMe',version:1,videos,items};
+}
+export const exportBackup = () => transaction('readonly',async tx=>libraryBackup(...await Promise.all([
+  tx.objectStore('videos').getAll(),tx.objectStore('items').getAll(),tx.objectStore('lists').getAll()
+])));
+export const readLists=()=>transaction('readonly',tx=>tx.objectStore('lists').getAll());
+export async function changeList(id:string,change:(list:Routine)=>void,initial?:string|Routine){
+  return transaction('readwrite',async tx=>{
+    const store=tx.objectStore('lists');
+    const list:Routine|undefined=(await store.get(id))??(typeof initial==='string'?{id,name:initial,rule:{mode:'once'},items:[]}:initial);
+    if(!list)throw new Error('This list is unavailable.');
+    change(list);
+    await store.put(routineSchema.parse(list));
+  });
+}
 async function allVideos() {
-  const { videos, items } = await exportBackup();
+  const [videos,items]=await transaction('readonly',tx=>Promise.all([tx.objectStore('videos').getAll(),tx.objectStore('items').getAll()]));
   const groups = new Map<string, Item[]>();
   for (const item of items) {
     if (!groups.has(item.videoId)) groups.set(item.videoId, []);
@@ -208,10 +248,18 @@ export async function importBackup(raw: unknown, approve: (conflicts: string[]) 
       if (current) conflicts.push('Item ' + current.name + ' (' + current.videoId + '/' + current.id + ')');
       items.push(incoming);
     }
+    const lists:Routine[]=[];
+    for(const incoming of backup.lists??[]){
+      const old=await tx.objectStore('lists').get(incoming.id);
+      if(old && JSON.stringify(routineSchema.parse(old))===JSON.stringify(incoming))continue;
+      if(old)conflicts.push('Practice list '+incoming.name);
+      lists.push(incoming);
+    }
     if (conflicts.length && !approve(conflicts)) return null;
+    for(const list of lists)await tx.objectStore('lists').put(list);
     for (const video of videos) await tx.objectStore('videos').put(video);
     for (const item of items) await tx.objectStore('items').put(item);
-    return { videos: videos.length, items: items.length };
+    return { videos: videos.length, items: items.length,...(lists.length?{lists:lists.length}:{}) };
   });
 }
 

@@ -1,5 +1,6 @@
 import type { Backup } from '../api';
-import { project, same } from './model';
+import { ruleLabel } from '../routines';
+import { listEntity, project, same } from './model';
 
 type Video = Backup['videos'][number];
 type Item = Backup['items'][number];
@@ -110,6 +111,45 @@ export function planRecovery(
       library.items.push(copy);
       items.set(key(i.videoId, copyId), copy);
     }
+  }
+  const lists = library.lists ?? [];
+  for (const list of device.lists ?? []) {
+    const existing = lists.find((l) => l.id === list.id);
+    if (existing && same(list, existing)) continue;
+    const id = key(listEntity(list.id), '');
+    const locked = conflicted.has(id);
+    const describe = (l: typeof list) =>
+      [
+        l.name,
+        ruleLabel(l.rule),
+        ...l.items.map(
+          (item, i) => i + 1 + '. ' + item.name + (item.rule ? ' · ' + ruleLabel(item.rule) : ''),
+        ),
+      ].join('\n');
+    let copyId = list.id + '~shared';
+    while (lists.some((l) => l.id === copyId) || device.lists?.some((l) => l.id === copyId)) {
+      if (lists.some((l) => l.id === copyId && same({ ...l, id: list.id }, list))) break;
+      copyId += '~';
+    }
+    if (lists.some((l) => l.id === copyId && same({ ...l, id: list.id }, list))) continue;
+    rows.push({
+      id,
+      label: 'Practice list · ' + list.name,
+      local: describe(list),
+      remote: existing ? describe(existing) : 'Absent from Drive',
+      addition: !existing,
+      both: !!existing,
+      locked,
+    });
+    if (!locked && choices[id] === 'device') {
+      if (existing) Object.assign(existing, structuredClone(list));
+      else lists.push(structuredClone(list));
+    }
+    if (existing && choices[id] === 'both') lists.push({ ...structuredClone(list), id: copyId });
+  }
+  if (lists.length) {
+    library.version = 2;
+    library.lists = lists;
   }
   return { rows, library };
 }

@@ -5,7 +5,18 @@ import { DriveControl } from './DriveControl';
 import { pathOf, same, type Conflict, type Value } from './model';
 import type { Decision } from './engine';
 
-function describe(value: Value) {
+import { ruleLabel } from '../routines';
+import { routineItemSchema } from '../routineSchema';
+function describe(value: Value, field?: string) {
+  if (typeof value === 'string') {
+    if (field === 'listRule') return ruleLabel(JSON.parse(value));
+    if (field === 'listItems')
+      return (JSON.parse(value) as string[]).map((key, i) => i + 1 + '. ' + key).join('\n');
+    if (field === 'listEntry') {
+      const entry = routineItemSchema.parse(JSON.parse(value));
+      return entry.name + ' · ' + (entry.rule ? ruleLabel(entry.rule) : 'List default');
+    }
+  }
   if (typeof value === 'boolean') return value ? 'Keep' : 'Remove';
   if (Array.isArray(value))
     return value.map((t) => (t === null ? 'bookmark' : t / 1000 + ' s')).join(' – ');
@@ -14,6 +25,10 @@ function describe(value: Value) {
 const id = (c: Conflict) => JSON.stringify([c.key, !!c.excessTags, c.versions, c.displayed]);
 const typeOf = (c: Conflict) => (c.excessTags ? 'tags' : pathOf(c.key)[2]);
 const groupNames: Record<string, string> = {
+  listName: 'List names',
+  listRule: 'List defaults',
+  listItems: 'Passage order',
+  listEntry: 'List entries',
   notes: 'Notes',
   name: 'Names',
   timing: 'Timing',
@@ -139,7 +154,7 @@ export function ConflictReview({
   return (
     <main className="pr drive-review" {...theme}>
       <header>
-        <BackLink fallback={returnTo}/>
+        <BackLink fallback={returnTo} />
         <DriveControl />
       </header>
       <h1>{preview ? 'Preview decisions' : 'Review sync changes'}</h1>
@@ -251,7 +266,7 @@ export function ConflictReview({
                             <h3>
                               {same(v, c.displayed) ? 'In your library' : 'Version ' + (i + 1)}
                             </h3>
-                            <p>{describe(v)}</p>
+                            <p>{c.descriptions?.[i] ?? describe(v, typeOf(c))}</p>
                             <button aria-pressed={i === index} onClick={() => choose(c, i)}>
                               {caption(c, i)}
                             </button>

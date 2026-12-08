@@ -1,7 +1,15 @@
 // A generation is published through a single conditional head update. Blob
 // names, Drive list ordering and wall clocks are never used for arbitration.
 import { z } from 'zod';
-import { validateBatch, type Registers, type Batch, type Value, same, pathOf } from './model';
+import {
+  MAX_BYTES,
+  validateBatch,
+  type Registers,
+  type Batch,
+  type Value,
+  same,
+  pathOf,
+} from './model';
 import { digestText, MAX_CHECKPOINT_BYTES } from './checkpoint';
 
 export interface BlobRef {
@@ -26,7 +34,7 @@ export interface Published {
 }
 export interface Ledger {
   canRetire?: boolean;
-  rolloverInterval?:number;
+  rolloverInterval?: number;
   reserve(): Promise<string>;
   load(): Promise<Published>;
   swap(revision: string, head: Head): Promise<void>;
@@ -68,7 +76,7 @@ export function parseHead(raw: unknown): Head {
   const ids = [...h.base, ...h.tail.map((x) => x.ref), ...h.retired.map((x) => x.ref)].map(
     (x) => x.id,
   );
-  ids.push(...(h.preparing??[]));
+  ids.push(...(h.preparing ?? []));
   if (
     (h.generation === 0 ? h.base.length !== 0 : h.base.length !== 2) ||
     new Set(ids).size !== ids.length ||
@@ -154,6 +162,7 @@ export function baseText(head: Head, registers: Registers) {
       if (
         !alive(v, null) ||
         !alive(v, i) ||
+        (field === 'listEntry' && !values.some(([, val]) => val !== false)) ||
         (field === 'tag' && !values.some(([, val]) => val === true))
       )
         return [];
@@ -190,6 +199,8 @@ export async function appendLedger(
         throw new Error('Queued Drive edit has conflicting content.');
     } else {
       const text = JSON.stringify(batch);
+      if (new Blob([text]).size > MAX_BYTES)
+        throw new Error('Selected changes exceed the 4 MiB upload limit. Review fewer entries.');
       await guard();
       const ref = await ledger.put(text, reserved.get(batch.id));
       if ((await checkedRead(ledger, ref)) !== text)
@@ -208,10 +219,14 @@ export async function rollover(
   registers: Registers,
   guard: () => Promise<unknown>,
 ) {
-  const text=baseText(published.head,registers);
-  if(new Blob([text]).size>MAX_CHECKPOINT_BYTES)throw new Error('Library checkpoint exceeds 16 MiB. Your existing Drive history is retained.');
-  if(published.head.retired.length+published.head.tail.length+published.head.base.length>20000){
-    await retireSlice(ledger,published,guard);
+  const text = baseText(published.head, registers);
+  if (new Blob([text]).size > MAX_CHECKPOINT_BYTES)
+    throw new Error('Library checkpoint exceeds 16 MiB. Your existing Drive history is retained.');
+  if (
+    published.head.retired.length + published.head.tail.length + published.head.base.length >
+    20000
+  ) {
+    await retireSlice(ledger, published, guard);
     throw new Error('Drive cleanup must finish before the next checkpoint.');
   }
   if (!published.head.preparing) {

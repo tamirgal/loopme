@@ -691,3 +691,135 @@ describe('compacted Drive generations', () => {
     expect((await another.read()).items[0].notes).toBe('Revision 255');
   });
 });
+
+describe('practice lists across Drive clients', () => {
+  const routine = (): import('../routineSchema').Routine => ({
+    id: 'warmup',
+    name: 'Warm-up',
+    rule: { mode: 'passes', count: 3 },
+    items: [
+      { key: videoId + ':verse', name: 'Verse' },
+      {
+        key: 'shared:1',
+        name: 'Solo',
+        rule: { mode: 'minutes', count: 2 },
+        source: { videoId: 'bbbbbbbbbbb', videoTitle: 'Lesson', startMs: 100, endMs: 2400 },
+      },
+    ],
+  });
+  it('preserves ordered library references and shared snapshots, and merges edits to separate properties', async () => {
+    const d = new MockDrive(),
+      a = await client(d),
+      b = await client(d),
+      c = await client(d);
+    await a.seed();
+    await a.edit((l) => {
+      l.version = 2;
+      l.lists = [routine()];
+    });
+    await a.sync();
+    await b.sync();
+    expect((await b.read()).lists).toEqual([routine()]);
+    await a.edit((l) => {
+      l.lists![0].name = 'Daily';
+      l.lists![0].items.reverse();
+    });
+    await b.edit((l) => {
+      l.lists![0].rule = { mode: 'manual' };
+      l.lists![0].items[0].rule = { mode: 'passes', count: 5 };
+    });
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    await c.sync();
+    const result = (await c.read()).lists![0];
+    expect(result.name).toBe('Daily');
+    expect(result.rule.mode).toBe('manual');
+    expect(result.items.map((i) => i.name)).toEqual(['Solo', 'Verse']);
+    expect(result.items[0].source).toEqual(routine().items[1].source);
+    expect(result.items[1].rule).toEqual({ mode: 'passes', count: 5 });
+    expect((await a.read()).lists).toEqual((await b.read()).lists);
+    expect((await b.store.state())?.conflicts).toHaveLength(0);
+    // Simultaneous appends retain both distinct entries, including after order review.
+    await a.edit((l) => {
+      l.lists![0].items.push({ key: 'a', name: 'A' });
+    });
+    await b.edit((l) => {
+      l.lists![0].items.push({ key: 'b', name: 'B' });
+    });
+    await a.sync();
+    await b.sync();
+    const conflict = (await b.store.state())!.conflicts.find(
+      (c) => pathOf(c.key)[2] === 'listItems',
+    )!;
+    expect(conflict.label).toContain('passage order');
+    await resolve(b.store, b.session, conflict, conflict.values[0]);
+    await b.sync();
+    await a.sync();
+    expect((await a.read()).lists![0].items.map((item) => item.key).sort()).toEqual(
+      ['shared:1', videoId + ':verse', 'a', 'b'].sort(),
+    );
+    expect((await a.store.state())!.conflicts).toHaveLength(0);
+  });
+  it('retains lists through rollover and recovers an offline list only after explicit approval', async () => {
+    const mock = new MockDrive(),
+      ledger = new FakeLedger(),
+      signal = new AbortController().signal;
+    const a = await client(mock),
+      b = await client(mock),
+      c = await client(mock);
+    const sync = (who: typeof a) => syncLedger(who.store, ledger, who.session, signal);
+    await a.edit((l) => {
+      l.version = 2;
+      l.lists = [routine()];
+    });
+    await sync(a);
+    await sync(b);
+    await b.edit((l) => {
+      l.lists![0].name = 'Offline';
+    });
+    await rollover(ledger, await ledger.load(), (await a.store.state())!.registers, async () => {});
+    const revision = ledger.revision;
+    await expect(sync(b)).rejects.toThrow('Review this device');
+    expect(ledger.revision).toBe(revision);
+    const review = await previewRecovery(b.store, ledger, b.session);
+    expect(review.remote.lists).toEqual([routine()]);
+    await applyRecovery(
+      b.store,
+      ledger,
+      b.session,
+      signal,
+      review,
+      { [JSON.stringify(['@list:warmup', ''])]: 'both' },
+      async () => {},
+    );
+    await sync(c);
+    expect((await c.read()).lists?.map((l) => l.name).sort()).toEqual(['Offline', 'Warm-up']);
+    expect((await c.read()).lists?.every((l) => l.items[1].source?.endMs === 2400)).toBe(true);
+  });
+  it('upgrades standalone v1 lists exactly once and fences the former list writer', async () => {
+    const name = crypto.randomUUID(),
+      old = await openDB(name + 'practice-lists', 1, {
+        upgrade(db) {
+          db.createObjectStore('lists', { keyPath: 'id' });
+        },
+      });
+    await old.put('lists', routine());
+    old.close();
+    const first = driveStore(name);
+    const backup = await first.update((s, l) => ({ state: bind(s, account), result: l }));
+    expect(backup.version).toBe(2);
+    expect(backup.lists).toEqual([routine()]);
+    await first.update((s, l) => ({
+      state: s!,
+      library: { ...l, version: 1, lists: undefined },
+      result: null,
+    }));
+    const fresh = driveStore(name);
+    const restored = await fresh.update((s, l) => ({ state: s!, result: l }));
+    expect(restored.lists).toBeUndefined();
+    await expect(openDB(name + 'practice-lists', 1)).rejects.toMatchObject({
+      name: 'VersionError',
+    });
+  });
+});

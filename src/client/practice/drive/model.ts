@@ -246,9 +246,10 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     if (v.lastLoopId && !active.has(JSON.stringify([v.videoId, v.lastLoopId]))) v.lastLoopId = null;
   for (const c of conflicts) {
     const [v, i, field] = pathOf(c.key);
-    const name = i === null ? chosen.get(keyOf(v, null, 'title')) : chosen.get(keyOf(v, i, 'name'));
+    const video = chosen.get(keyOf(v, null, 'title')) || v;
+    const name = i === null ? video : video + ' · ' + (chosen.get(keyOf(v, i, 'name')) || i);
     c.label =
-      (name || i || v) +
+      name +
       ' · ' +
       (c.excessTags
         ? 'Too many tags. Choose one to remove.'

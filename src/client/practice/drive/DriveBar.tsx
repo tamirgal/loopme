@@ -1,3 +1,4 @@
+import { ConflictReview } from './ConflictReview';
 import { CloudMark, DriveContext } from './DriveControl';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { driveStore, exportBackup } from '../api';
@@ -15,14 +16,6 @@ const notify = (kind: string) => {
     /* IDB guards each transfer */
   }
 };
-const describe = (value: Value) =>
-  typeof value === 'boolean'
-    ? value
-      ? 'Keep'
-      : 'Delete'
-    : Array.isArray(value)
-      ? value[0] + ' ms' + (value[1] === null ? ' (bookmark)' : ' to ' + value[1] + ' ms')
-      : String(value) || '(empty)';
 interface Session {
   drive: GoogleDrive;
   controller: AbortController;
@@ -30,7 +23,7 @@ interface Session {
   expires: number;
 }
 
-export function DriveBar({ children }: { children: ReactNode }) {
+export function DriveBar({ children, reviewing }: { children: ReactNode; reviewing: boolean }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const approval = useRef<((ok: boolean) => void) | null>(null);
@@ -45,8 +38,8 @@ export function DriveBar({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(0);
-  const [online, setOnline] = useState(navigator.onLine),
-    [review, setReview] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine);
+  const returnTo = useRef('#/library');
   const session = useRef<Session | null>(null),
     signing = useRef<AbortController | null>(null),
     running = useRef(false);
@@ -349,7 +342,6 @@ export function DriveBar({ children }: { children: ReactNode }) {
     approval.current = null;
     if (signing.current && !session.current) signing.current.abort();
     setPreview(null);
-    setReview(false);
   }
   return (
     <DriveContext.Provider
@@ -365,7 +357,17 @@ export function DriveBar({ children }: { children: ReactNode }) {
           : null
       }
     >
-      {children}
+      {reviewing ? (
+        <ConflictReview
+          conflicts={state?.conflicts ?? []}
+          active={!!active}
+          message={message}
+          returnTo={returnTo.current}
+          apply={applyChoice}
+        />
+      ) : (
+        children
+      )}
       <dialog
         ref={panel}
         id="drive-settings"
@@ -484,11 +486,14 @@ export function DriveBar({ children }: { children: ReactNode }) {
                 {busy ? 'Syncing…' : 'Sync now'}
               </button>
             )}
-            {conflicts > 0 && (
+            {conflicts > 0 && !reviewing && (
               <button
                 className="drive-primary"
-                aria-expanded={review}
-                onClick={() => setReview(!review)}
+                onClick={() => {
+                  returnTo.current = location.hash;
+                  panel.current?.close();
+                  location.hash = '/sync/review';
+                }}
               >
                 Review changes ({conflicts})
               </button>
@@ -496,27 +501,6 @@ export function DriveBar({ children }: { children: ReactNode }) {
           </>
         )}
         {message && <p role="alert">{message}</p>}
-        {review &&
-          state?.conflicts.map((c) => (
-            <fieldset key={c.key + String(!!c.excessTags)}>
-              <legend>{c.label}</legend>
-              {c.values.map((v, i) => (
-                <button disabled={!active} key={i} onClick={() => handle(() => applyChoice(c, v))}>
-                  {c.excessTags ? 'Remove #' + String(v) : describe(v)}
-                </button>
-              ))}
-              {c.values.length === 2 &&
-                pathOf(c.key)[1] &&
-                ['name', 'notes', 'timing'].includes(pathOf(c.key)[2]) && (
-                  <button
-                    disabled={!active}
-                    onClick={() => handle(() => applyChoice(c, c.values[0], true))}
-                  >
-                    Keep both passages
-                  </button>
-                )}
-            </fieldset>
-          ))}
         {state?.enabled && !preview && (
           <footer>
             <button

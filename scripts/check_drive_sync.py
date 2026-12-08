@@ -196,10 +196,10 @@ def run(browser, url):
         connect(phone, reconnect=True, conflict=True)
         settings(phone)
         phone.get_by_role("button", name="Review changes (1)").click()
-        expect(phone.get_by_role("button", name="Use the slide", exact=True)).to_be_visible()
-        expect(phone.get_by_role("button", name="Use the hammer-on", exact=True)).to_be_visible()
+        expect(phone.get_by_text("Use the slide", exact=True)).to_be_visible()
+        expect(phone.get_by_text("Use the hammer-on", exact=True)).to_be_visible()
         phone.get_by_role("button", name="Keep both passages").click()
-        expect(phone.get_by_text("Synced with Google Drive", exact=True)).to_be_visible()
+        expect(phone.get_by_text("No changes left to review.", exact=True)).to_be_visible()
         # Foreground polling must also deliver incoming changes without a manual sync.
         expect(laptop.get_by_test_id("loop-row")).to_have_count(2, timeout=25000)
         mock.failure = (403, "storageQuotaExceeded")

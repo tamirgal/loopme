@@ -879,3 +879,15 @@ html:has(.pr) { background: var(--paper-root); }
 .drive-panel legend { font-weight:650; padding:0; margin-bottom:6px; }
 .drive-panel fieldset button { width:100%; margin:4px 0 0; text-align:start; white-space:pre-wrap; overflow-wrap:anywhere; }
 .drive-panel p[role="alert"] { color:var(--err); }
+
+.pr.drive-review { max-width: 960px; margin-inline: auto; padding: clamp(16px, 4vw, 48px); overflow-wrap: anywhere; }
+.drive-review > header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--panel-line); padding-bottom: 12px; }
+.drive-review a { color: var(--ink); }
+.drive-review h1 { margin: 32px 0 0; }
+.drive-review > label { display: grid; gap: 6px; margin-block: 24px; }
+.drive-review select { width: 100%; min-width: 0; min-height: 44px; padding: 8px; font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--panel-line); border-radius: 8px; }
+.drive-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin: 12px 0; }
+.drive-versions section { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; align-items: start; }
+.drive-versions h3 { margin: 0; font-size: 14px; color: var(--ink2); }
+.drive-versions p { white-space: pre-wrap; }
+.drive-versions button { margin-top: auto; }

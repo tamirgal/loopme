@@ -6,7 +6,7 @@ const assets = import.meta.env.BASE_URL;
 
 function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
   const folder = assets + 'demos/';
-  const mp4 = folder + view + '.mp4?v=3';
+  const mp4 = folder + view + '.mp4?v=4';
   const [preview, setPreview] = useState(() => /iPhone|iPod/.test(navigator.userAgent));
   const [stream, setStream] = useState(() =>
     Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'))
@@ -20,10 +20,10 @@ function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
     </div>
     {preview ? <DemoAudioPreview folder={folder + view + '-frames/'} view={view} /> :
       <video className={'demo-film ' + view} controls playsInline preload="metadata"
-        aria-label={view + ' practice demo'} poster={folder + view + '.jpg'}
-        src={stream ? folder + view + '-stream/library.m3u8?v=3' : mp4}
+        aria-label={view + ' practice demo'} poster={folder + view + '.jpg?v=4'}
+        src={stream ? folder + view + '-stream/library.m3u8?v=4' : mp4}
         onError={() => stream ? setStream(false) : setPreview(true)}>
-        <track kind="captions" srcLang="en" label="English" src={folder + 'narration.vtt?v=3'} />
+        <track kind="captions" srcLang="en" label="English" src={folder + 'narration.vtt?v=4'} />
       </video>}
   </>;
 }

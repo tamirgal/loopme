@@ -172,12 +172,14 @@ def check(browser, base, directory):
     sheet.get_by_role("button", name="Share…", exact=True).click()
     assert urlsplit(page.evaluate("window.testSharedUrl")).fragment == urlsplit(url).fragment
     page.keyboard.press("Escape")
-    page.evaluate("window.testSharedUrl = null")
-    page.get_by_role("button", name="Share Loop 1", exact=True).click()
-    page.wait_for_function("window.testSharedUrl")
-    assert urlsplit(page.evaluate("window.testSharedUrl")).fragment == urlsplit(url).fragment
-    expect(sheet).to_have_count(0)
     page.evaluate("delete navigator.clipboard.writeText")
+    page.evaluate("navigator.clipboard.writeText('clipboard sentinel')")
+    page.evaluate("window.testSharedUrl = null")
+    page.get_by_role("button", name="Copy link to Loop 1", exact=True).click()
+    expect(page.get_by_role("status").filter(has_text="Link copied")).to_be_visible()
+    assert urlsplit(page.evaluate("navigator.clipboard.readText()")).fragment == urlsplit(url).fragment
+    assert page.evaluate("window.testSharedUrl") is None
+    expect(sheet).to_have_count(0)
     page.get_by_role("link", name="LoopMe home").click()
     page.go_back()
     expect(page.get_by_test_id("lib-search")).to_have_value("Cordy")

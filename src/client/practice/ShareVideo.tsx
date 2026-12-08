@@ -33,7 +33,7 @@ export function ShareButton(props: Props) {
     return () => window.clearTimeout(timer);
   }, [copied]);
 
-  async function quickShare(button: HTMLButtonElement) {
+  async function quickCopy(button: HTMLButtonElement) {
     if (!passage || busy) return;
     setBusy(true);
     setCopied(false);
@@ -45,34 +45,31 @@ export function ShareButton(props: Props) {
     }
     try {
       const link = makeLink(passage.id);
-      if (typeof navigator.share === 'function') {
-        await navigator.share({ title: passage.name, url: await link });
+      // Start the clipboard write during the click, while the link is being compressed.
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': link.then(url => new Blob([url], { type: 'text/plain' })),
+        })]);
       } else {
-        // Start the clipboard write during the click, while the link is being compressed.
-        if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-          await navigator.clipboard.write([new ClipboardItem({
-            'text/plain': link.then(url => new Blob([url], { type: 'text/plain' })),
-          })]);
-        } else {
-          const url = await link;
-          await navigator.clipboard.writeText(url);
-        }
-        setCopied(true);
+        const url = await link;
+        await navigator.clipboard.writeText(url);
       }
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) setHost(surface);
+      setCopied(true);
+    } catch {
+      setHost(surface);
     } finally {
       setBusy(false);
     }
   }
   const moreLabel = 'Select more passages' + (passage ? ' with ' + passage.name : '');
-  const native = typeof navigator.share === 'function';
-  const quickLabel = (native ? 'Share ' : 'Copy link to ') + (props.actionLabel ?? passage?.name ?? 'video');
+  const quickLabel = 'Copy link to ' + (props.actionLabel ?? passage?.name ?? 'video');
   return <>
     {passage ? <span className="pr-quick-share" role="group" aria-label={'Sharing options for ' + passage.name}>
       <button type="button" className={'pr-share-button ' + (props.actionLabel ? 'pr-quick-labeled' : 'icon')} aria-label={quickLabel} title={quickLabel}
-        aria-busy={busy} disabled={busy} onClick={e => void quickShare(e.currentTarget)}>
-        {copied ? <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg> : <ShareIcon />}{props.actionLabel && (native ? 'Share' : 'Copy link')}
+        aria-busy={busy} disabled={busy} onClick={e => void quickCopy(e.currentTarget)}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          {copied ? <path d="m4 12 5 5L20 6" /> : <><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" /></>}
+        </svg>{props.actionLabel && 'Copy link'}
       </button>
       <button type="button" className="pr-share-more" aria-label={moreLabel} title={moreLabel} aria-haspopup="dialog"
         onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}>

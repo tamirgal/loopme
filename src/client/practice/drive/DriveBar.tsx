@@ -1,5 +1,5 @@
 import { CloudMark, DriveContext } from './DriveControl';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { driveStore, exportBackup } from '../api';
 import { namespace } from '../../../shared/deployment';
 import { bind, resolve, runSync, type SyncState } from './engine';
@@ -32,6 +32,7 @@ interface Session {
 
 export function DriveBar({ children }: { children: ReactNode }) {
   const panel = useRef<HTMLDialogElement>(null);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const approval = useRef<((ok: boolean) => void) | null>(null);
   const [preview, setPreview] = useState<{
     email: string;
@@ -280,11 +281,70 @@ export function DriveBar({ children }: { children: ReactNode }) {
             : state.lastSync
               ? 'Synced'
               : 'Connecting';
-  function open() {
-    panel.current?.showModal();
+  useLayoutEffect(() => {
+    const dropdown = panel.current;
+    if (!anchor || !dropdown) return;
+    function position() {
+      if (!dropdown || !anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      if (!anchor.isConnected || rect.bottom <= 0 || rect.top >= window.innerHeight) {
+        dropdown.close();
+        return;
+      }
+      const below = window.innerHeight - rect.bottom - 14;
+      const above = rect.top - 14;
+      const flip = below < dropdown.scrollHeight + 2 && above > below;
+      dropdown.style.maxHeight = Math.max(0, flip ? above : below) + 'px';
+      dropdown.style.top = flip ? 'auto' : rect.bottom + 6 + 'px';
+      dropdown.style.bottom = flip ? window.innerHeight - rect.top + 6 + 'px' : 'auto';
+      dropdown.style.left =
+        Math.max(
+          8,
+          Math.min(
+            rect.right - dropdown.offsetWidth,
+            document.documentElement.clientWidth - dropdown.offsetWidth - 8,
+          ),
+        ) + 'px';
+    }
+    function dismiss(event: Event) {
+      const target = event.target;
+      if (target instanceof Node && !dropdown?.contains(target) && !anchor?.contains(target))
+        dropdown?.close();
+    }
+    const observer = new ResizeObserver(position);
+    observer.observe(anchor);
+    observer.observe(dropdown);
+    position();
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('focusin', dismiss);
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    window.addEventListener('hashchange', closePanel);
+    function closePanel() {
+      dropdown?.close();
+    }
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('focusin', dismiss);
+      window.removeEventListener('scroll', position, true);
+      window.removeEventListener('resize', position);
+      window.removeEventListener('hashchange', closePanel);
+    };
+  }, [anchor]);
+
+  function open(button: HTMLButtonElement) {
+    if (panel.current?.open && anchor === button) {
+      panel.current.close();
+      return;
+    }
+    setAnchor(button);
+    panel.current?.show();
     if (!active && !googleReady.current && stage === 'closed') handle(prepare);
   }
   function close() {
+    if (panel.current?.open) return;
+    setAnchor(null);
     approval.current?.(false);
     approval.current = null;
     if (signing.current && !session.current) signing.current.abort();
@@ -299,6 +359,7 @@ export function DriveBar({ children }: { children: ReactNode }) {
               linked: !!state || !!message,
               label,
               attention: !!state && (label === 'Sync paused' || label === 'Offline' || !!conflicts),
+              anchor,
               open,
             }
           : null
@@ -307,20 +368,16 @@ export function DriveBar({ children }: { children: ReactNode }) {
       {children}
       <dialog
         ref={panel}
+        id="drive-settings"
         className="drive-panel"
         aria-labelledby="drive-title"
         onClose={close}
-        onKeyDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          if (e.target === panel.current) {
-            const r = panel.current.getBoundingClientRect();
-            if (
-              e.clientX < r.left ||
-              e.clientX > r.right ||
-              e.clientY < r.top ||
-              e.clientY > r.bottom
-            )
-              panel.current.close();
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            panel.current?.close();
+            anchor?.focus({ preventScroll: true });
           }
         }}
       >

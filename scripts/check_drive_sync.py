@@ -128,6 +128,15 @@ def run(browser, url):
         assert not google_requests, google_requests
         entry = laptop.get_by_role("button", name="Google Drive sync settings")
         entry.click()
+        def check_dropdown(page, trigger):
+            panel = page.get_by_role("dialog", name="Google Drive sync")
+            expect(trigger).to_have_attribute("aria-expanded", "true")
+            assert not panel.evaluate("el => el.matches(':modal')")
+            box, button = panel.bounding_box(), trigger.bounding_box()
+            assert box["x"] >= 0 and box["x"] + box["width"] <= page.viewport_size["width"]
+            assert min(abs(box["y"] - button["y"] - button["height"] - 6),
+                       abs(button["y"] - box["y"] - box["height"] - 6)) < 2
+        check_dropdown(laptop, entry)
         laptop.keyboard.press("Escape")
         expect(laptop.get_by_role("dialog")).to_have_count(0)
         expect(entry).to_be_focused()
@@ -137,6 +146,10 @@ def run(browser, url):
         connect(phone)
         phone.goto(url+"#/library")
         expect(phone.locator("[data-row]")).to_have_count(1)
+        settings(phone)
+        check_dropdown(phone, phone.locator(".drive-indicator"))
+        phone.mouse.click(2, 2)
+        expect(phone.get_by_role("dialog")).to_have_count(0)
         settings(phone)
         phone.get_by_role("button", name="Disconnect Google Drive on this device").click()
         close_settings(phone)

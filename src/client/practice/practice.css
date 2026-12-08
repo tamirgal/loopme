@@ -853,11 +853,12 @@ html:has(.pr) { background: var(--paper-root); }
 .drive-entry span:last-child { margin-inline-start: auto; color: var(--ink2); }
 .pr .drive-entry:hover, .pr .drive-indicator:hover { background: var(--field); border-color: var(--panel-line); }
 .drive-panel {
+  position: fixed; inset: auto; margin: 0; z-index: 100; box-sizing: border-box;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .22);
   width: min(370px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto;
   padding: 22px; background: var(--panel); color: var(--ink); border: 1px solid var(--panel-line);
   border-radius: 14px; color-scheme: var(--scheme); overflow-wrap: anywhere;
 }
-.drive-panel::backdrop { background: rgb(0 0 0 / .36); }
 .drive-panel header, .drive-panel footer { display: flex; align-items: center; gap: 10px; }
 .drive-panel header { margin-bottom: 18px; }
 .drive-panel header > svg { color: var(--time); }

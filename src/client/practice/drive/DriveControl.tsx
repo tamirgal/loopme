@@ -1,9 +1,10 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useRef } from 'react';
 export const DriveContext = createContext<{
   linked: boolean;
   label: string;
   attention: boolean;
-  open(): void;
+  anchor: HTMLButtonElement | null;
+  open(button: HTMLButtonElement): void;
 } | null>(null);
 
 export function CloudMark() {
@@ -25,21 +26,25 @@ export function CloudMark() {
   );
 }
 export function DriveControl({ backup = false }: { backup?: boolean }) {
+  const button = useRef<HTMLButtonElement>(null);
   const drive = useContext(DriveContext);
   if (!drive || (!backup && !drive.linked)) return null;
   return (
     <button
+      ref={button}
       className={backup ? 'drive-entry' : 'drive-indicator'}
       data-attention={drive.attention}
       aria-haspopup="dialog"
+      aria-controls="drive-settings"
+      aria-expanded={!!drive.anchor && drive.anchor === button.current}
       aria-label={backup ? 'Google Drive sync settings' : drive.label + ' · Google Drive settings'}
-      onClick={drive.open}
+      onClick={(event) => drive.open(event.currentTarget)}
     >
       <CloudMark />
       {backup ? (
         <>
           <span>Google Drive sync</span>
-          <span aria-hidden="true">›</span>
+          <span aria-hidden="true">⌄</span>
         </>
       ) : (
         drive.label

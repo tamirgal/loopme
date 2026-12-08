@@ -31,12 +31,26 @@ export function ListShareControl({ list, entries }: { list: Routine; entries: Ma
     setOpen(!open);
     if (open) return;
     setLink(''); setStatus(''); setManual(false);
-    try { setLink(await routineLink(list, entries)); }
-    catch (e) { setStatus(e instanceof Error ? e.message : 'Could not prepare this link.'); }
-  }
-  async function copy() {
-    try { await navigator.clipboard.writeText(link); setStatus('Link copied.'); }
-    catch { setManual(true); setStatus('Select and copy the link below.'); }
+    const preparing = routineLink(list, entries);
+    try {
+      // Start the clipboard request during the tap, while Safari still has user activation.
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': preparing.then(url => new Blob([url], { type: 'text/plain' })),
+        })]);
+      } else {
+        await navigator.clipboard.writeText(await preparing);
+      }
+      setStatus('Link copied. Paste it into a message to your student.');
+    } catch {
+      try {
+        setLink(await preparing);
+        setManual(true);
+        setStatus('Select and copy the practice link.');
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'Could not prepare this link.');
+      }
+    }
   }
   return <div className="routine-share" ref={panel}>
     <button aria-expanded={open} onClick={() => void toggle()}>
@@ -44,12 +58,7 @@ export function ListShareControl({ list, entries }: { list: Routine; entries: Ma
       Share list
     </button>
     {open && <div className="routine-share-options">
-      <p>Anyone with this link can practice a copy of this list.</p>
-      {link && <div className="routine-actions">
-        <a href={'https://wa.me/?text=' + encodeURIComponent(list.name + '\n' + link)} target="_blank" rel="noreferrer">Send on WhatsApp</a>
-        <button onClick={() => void copy()}>Copy link</button>
-      </div>}
-      <span role="status">{status || (!link ? 'Preparing link…' : '')}</span>
+      <span role="status">{status || 'Preparing link…'}</span>
       {manual && <input aria-label="Practice list link" value={link} readOnly onFocus={e => e.target.select()} />}
     </div>}
   </div>;

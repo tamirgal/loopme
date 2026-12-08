@@ -200,9 +200,6 @@
   border-radius: 12px;
   background: var(--panel);
 }
-.routine-share-options p { margin: 0; }
-.routine-share-options .routine-actions { margin: 8px 0 0; }
-.routine-share-options a { display: inline-flex; align-items: center; min-height: 44px; }
 .routine-share-options input { width: 100%; }
 @media (max-width: 600px) {
   .routine-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }

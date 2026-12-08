@@ -212,7 +212,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     <main className="pr pr-lib" data-testid="library" {...themeAttrs}>
       <header className="pr-top">
         <Brand />
-        <div className="pr-titles"><h1>Loop library</h1></div>
+        <div className="pr-titles"><h1>Loop library</h1><a href="#/lists">My lists</a></div>
         <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
       </header>
 
@@ -286,6 +286,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                     </span>
                     {note && <span className="pr-lrow-note">{note}</span>}
                   </button>
+                  {active && e.kind === 'loop' && <a href={'#/lists?add='+encodeURIComponent(e.key)}>Add to list</a>}
                   <ShareButton videoId={e.videoId} passage={{ id: e.loopId, name: e.name }} /></div>
                   {e.tags.length > 0 && (
                     <div className="pr-tagrow pr-lrow-tags">{e.tags.map((t) => (

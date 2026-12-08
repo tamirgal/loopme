@@ -1,4 +1,5 @@
 import { DriveControl } from './drive/DriveControl';
+import { PracticeLists } from './PracticeLists';
 import { Brand } from './Brand';
 import { ShareButton } from './ShareVideo';
 import { SharedLibrary } from './ShareLibrary';
@@ -29,6 +30,7 @@ export function PracticePage({ videoId, navigate, route }: { route?: string; vid
   // One metronome for the whole Practice area: it survives moving between landing/player/library (this component stays mounted)
   // and is stopped and released the moment the user leaves Practice (or closes the tab).
   useEffect(() => { const bye = () => metronome.dispose(); window.addEventListener('pagehide', bye); return () => { window.removeEventListener('pagehide', bye); bye(); }; }, []);
+  if (route && /^#\/lists(?:[/?]|$)/.test(route)) return <PracticeLists key={route} route={route}/>;
   if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
   if (videoId === LIBRARY_ID) return <Library key={route} navigate={navigate} Player={PlayerView} />;   // `library` is not an 11-character video id, so it can never collide with one
   return videoId ? <PlayerView key={route ?? videoId} videoId={videoId} navigate={navigate} /> : <Landing navigate={navigate} />;
@@ -149,7 +151,7 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
       <aside className="pr-home-library" aria-label="Library tools">
       <section className="pr-libcard" aria-labelledby="pr-lib-h" data-testid="library-card">
         <div className="pr-libhead">
-          <h2 id="pr-lib-h">Loop library</h2>
+          <h2 id="pr-lib-h">Loop library</h2><a href="#/lists">My lists</a>
           <button type="submit" form="pr-home-search" className="pr-browse" data-testid="open-library">{libQ.trim() ? 'Search' : 'Browse'} →</button>
         </div>
           <p className="pr-counts" data-testid="library-counts">
@@ -344,6 +346,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             {passage?.name && <p className="pr-session-source">{title}</p>}
             {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
             {passage && s.video && <div className="pr-session-share">
+              {!snapshot && !passage.id.startsWith('tmp-') && !isPoint(passage) && <a href={'#/lists?add='+encodeURIComponent(videoId+':'+passage.id)}>Add to list</a>}
               <ShareButton key={passage.id} videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={passage}
                 actionLabel={isPoint(passage) ? 'current bookmark' : 'current loop'} />
             </div>}

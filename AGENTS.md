@@ -1,0 +1,28 @@
+# LoopMe project guide
+
+## Development
+
+Use Node.js 22 and npm. Install with `npm ci`, run the dev server with `npm run dev`, run Vitest with `npm test`, and type-check and bundle with `npm run build`. Serve the build with `npm run preview` or any static HTTP server. Serve remote deployments over HTTPS.
+
+- `src/main.tsx` owns hash navigation. `src/shared/` holds timing, URL parsing, library projections, settings and deployment keys.
+- `src/client/practice/` holds home, player, library, IndexedDB operations in `api.ts`, JSON backup controls, playback adapters, metronome and scoped styling. Tests sit beside their subjects.
+- `public/` contains favicons and redistribution notices. `.github/workflows/pages.yml` publishes the built `dist/` directory after manual dispatch.
+- `scripts/check_static.py` verifies the built application using isolated browser profiles, a temporary static server and synthetic data.
+
+## Persistence
+
+The database name is `loopme:` followed by the deployment directory, including its trailing slash. IndexedDB version 1 has a videos store keyed by videoId and an items store keyed by [videoId, id], indexed by videoId. Video rows hold metadata, optional artist and tags, tag revision, last position, speed, working range, selected item and dates. Item rows hold a stable identifier, integer millisecond times, name, notes, explicit tags and dates. A null end denotes a point. Derive inherited tags at read time. Write individual fields in transactions. A periodic resume write changes position independently of range, speed, tags and items. Delete a video and its items in the same transaction.
+
+Theme, metronome and pending video-tag edits have namespaced localStorage keys. The last library view uses namespaced sessionStorage. JSON backups have format LoopMe, version 1 and separate videos/items arrays. Validate the entire input, review conflicts, then merge atomically. Preserve unrelated local entries. The current database and backup formats start at v1. For a schema change, increment its version, migrate existing rows in the upgrade transaction and test restoration from each previously supported backup version.
+
+## Navigation and playback
+
+Keep asset URLs deployment-relative. The document uses hash routes and requires no server rewrites, application API, secrets or account. Parse pasted YouTube URLs separately from the app fragment. An explicit timestamp, including zero, supersedes resume and disables the old working loop. Opening creates no saved item. The explicit linked-instant action uses the original millisecond value and selects an existing point when present. Keep playhead bookmarking separate. Future timestamp detection should produce ordinary named point bookmarks.
+
+Preserve the persistent library iframe, explicit play fallback, tag inheritance, theme and metronome handoff. A video with missing metadata stays searchable by ID. Keep tests synthetic and public-safe. Exclude exported personal data, real user histories, secrets and local machine paths.
+
+## Verification
+
+Run unit tests and the production build. For browser acceptance, install Python Playwright in a virtual environment, run `python -m playwright install chromium`, then `python scripts/check_static.py`. Set `BROWSER_CHANNEL=chrome` to use an installed Chrome. The check serves the default relative build under two nested names without rewrites and verifies asset loading, refresh, history, precise timing, backups and mobile layout.
+
+Exercise a real YouTube embed with normal browser autoplay policy as a separate observation. Confirm the reported video ID, playback state and advancing clock. The simulator can verify UI behavior independently of the network. Repeat deep links and real playback on the approved Pages origin before declaring a release verified. Project-owned code and artwork use the MIT license. Confirm permission before changing repository visibility or deploying.

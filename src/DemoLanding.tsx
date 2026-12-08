@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react';
+import './demo-landing.css';
+import { DemoAudioPreview } from './DemoAudioPreview';
+
+const assets = import.meta.env.BASE_URL;
+
+function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
+  const folder = assets + 'demos/';
+  const mp4 = folder + view + '.mp4?v=3';
+  const [preview, setPreview] = useState(() => /iPhone|iPod/.test(navigator.userAgent));
+  const [stream, setStream] = useState(() =>
+    Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'))
+  );
+  return <>
+    <div className="demo-formats">
+      <button type="button" onClick={() => setPreview(!preview)}>
+        {preview ? 'Use video player' : 'Use narrated preview'}
+      </button>
+      <a href={mp4}>Open MP4 ↗</a>
+    </div>
+    {preview ? <DemoAudioPreview folder={folder + view + '-frames/'} view={view} /> :
+      <video className={'demo-film ' + view} controls playsInline preload="metadata"
+        aria-label={view + ' practice demo'} poster={folder + view + '.jpg'}
+        src={stream ? folder + view + '-stream/library.m3u8?v=3' : mp4}
+        onError={() => stream ? setStream(false) : setPreview(true)}>
+        <track kind="captions" srcLang="en" label="English" src={folder + 'narration.vtt?v=3'} />
+      </video>}
+  </>;
+}
+
+export function DemoLanding() {
+  const [view, setView] = useState<'desktop' | 'mobile'>(() =>
+    window.matchMedia('(max-width: 650px)').matches ? 'mobile' : 'desktop'
+  );
+  useEffect(() => { document.title = 'LoopMe — One more time, at your tempo'; }, []);
+
+  return <main className="demo-page">
+    <div className="demo-shell">
+      <header className="demo-nav">
+        <span>Open-source practice player</span>
+        <a href="https://github.com/tamirgal/loopme">GitHub ↗</a>
+      </header>
+      <div className="demo-grid">
+        <section className="demo-intro" aria-labelledby="demo-name">
+          <h1 id="demo-name"><img src={assets + 'practice-favicon.svg'} alt="" />LoopMe</h1>
+          <h2>One more time, <br />at your tempo.</h2>
+          <p>Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save your place for tomorrow.</p>
+          <a className="demo-open" href="#/">Open LoopMe <span aria-hidden="true">→</span></a>
+        </section>
+        <section className="demo-screen" aria-label="LoopMe demo reels">
+          <div className="demo-toolbar">
+            <h2>Watch the demo</h2>
+            <div className="demo-switch" role="group" aria-label="Demo format">
+              {(['desktop', 'mobile'] as const).map(format => <button type="button" key={format}
+                aria-pressed={view === format} onClick={() => setView(format)}>{format === 'desktop' ? 'Desktop' : 'Mobile'}</button>)}
+            </div>
+          </div>
+          <DemoFilm key={view} view={view} />
+          <div className="demo-credit"><span>Connected Fives · Troy Grady</span><span>00:41</span></div>
+        </section>
+      </div>
+    </div>
+  </main>;
+}

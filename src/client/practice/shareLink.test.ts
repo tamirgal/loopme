@@ -1,0 +1,17 @@
+import { it, expect } from 'vitest';
+import { newPracticeVideo } from '../../shared/practice';
+import { packLibrary, unpackLibrary } from './shareLink';
+import { validateBackup } from './api';
+
+it('round-trips compact records, Unicode, arbitrary imported IDs and date formats', () => {
+  const date = '2026-04-14T09:00:00+02:00';
+  const { loops, ...video } = newPracticeVideo('aaaaaaaaaaa', date);
+  const base = { name: '旋律 🎸', notes: 'שקט', startMs: 100, endMs: null, createdAt: date, updatedAt: date };
+  const uuid = '73bac559-bece-463d-a839-794974839c85';
+  const backup = validateBackup({ format: 'LoopMe', version: 1,
+    videos: [{ ...video, lastLoopId: uuid, tags: [], tagsRev: 0 }, { ...video, videoId: 'bbbbbbbbbbb', lastLoopId: 'old' }],
+    items: [{ ...base, id: uuid, videoId: video.videoId, endMs: 602, tags: ['slow'] },
+      { ...base, id: 'cue/01', videoId: 'bbbbbbbbbbb' }] });
+  expect(unpackLibrary(packLibrary(backup))).toEqual(backup);
+  expect(() => unpackLibrary(Uint8Array.of(0x91))).toThrow();
+});

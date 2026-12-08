@@ -1,0 +1,577 @@
+import { Brand } from './Brand';
+import { CopyLibraryLink, SharedLibrary } from './ShareLibrary';
+import { BackupControls } from './BackupControls';
+import { namespace, routeSearch } from '../../shared/deployment';
+import './practice.css';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  canonicalVideoId, clampView, fmtTime, fullView, isPoint, currentItemId, saveIntent, rangeComplete, recallOrder, routeKey, startFromLink, watchUrl,
+  type PracticeVideo, type PracticeLoop, type ShelfItem, type View,
+} from '../../shared/practice';
+import { artistSuggestions, libraryUrl, unionTags, type LibraryEntry, type TagCount } from '../../shared/practiceLibrary';
+import { practiceApi } from './api';
+import { Library, libraryLinkFor, libraryStats } from './Library';
+import { TagInput } from './TagInput';
+import { latestOnly } from './tagSync';
+import type { LibraryEngine } from './players';
+import { TimeField } from './TimeField';
+import { Timeline } from './Timeline';
+import { MetronomeControl } from './Metronome';
+import { metronome } from './metronomeEngine';
+import { ThemePicker, useThemeAttrs, useThemeRoot } from './theme';
+import { usePracticeSession } from './usePracticeSession';
+
+/** `#/` = landing; `#/video/<videoId>` = the player. `?sim=1` swaps in the simulated player (tests only). */
+export function PracticePage({ videoId, navigate, route }: { route?: string; videoId: string | null; navigate: (p: string) => void }) {
+  useThemeRoot();   // theme the canvas/<body> for as long as any Practice route is mounted
+  // One metronome for the whole Practice area: it survives moving between landing/player/library (this component stays mounted)
+  // and is stopped and released the moment the user leaves Practice (or closes the tab).
+  useEffect(() => { const bye = () => metronome.dispose(); window.addEventListener('pagehide', bye); return () => { window.removeEventListener('pagehide', bye); bye(); }; }, []);
+  if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
+  if (videoId === LIBRARY_ID) return <Library key={route} navigate={navigate} Player={PlayerView} />;   // `library` is not an 11-character video id, so it can never collide with one
+  return videoId ? <PlayerView key={route ?? videoId} videoId={videoId} navigate={navigate} /> : <Landing navigate={navigate} />;
+}
+export const LIBRARY_ID = 'library';
+
+const nav = (id: string, t?: number | null, edit?: string | null) => {
+  const q = new URLSearchParams();
+  if (t != null) q.set('t', String(t / 1000));
+  if (edit) q.set('edit', edit);
+  for (const k of ['sim', 'dur', 'fail']) { const v = new URLSearchParams(routeSearch()).get(k); if (v) q.set(k, v); }
+  const qs = q.toString();
+  return `#/video/${id}${qs ? `?${qs}` : ''}`;
+};
+export { nav as practiceNav };
+
+/** "2 loops · 1 bookmark" — zero parts are left out; "no loops yet" when both are zero. */
+export function countsLabel(loops: number, points: number): string {
+  const parts = [loops ? `${loops} loop${loops === 1 ? '' : 's'}` : '', points ? `${points} bookmark${points === 1 ? '' : 's'}` : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'nothing saved yet';
+}
+
+// ====================================================================== landing
+
+const LinkIcon = () => (<svg className="pr-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>);
+const SearchIcon = () => (<svg className="pr-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M15.5 15.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>);
+
+function Landing({ navigate }: { navigate: (p: string) => void }) {
+  const [link, setLink] = useState('');
+  const [error, setError] = useState('');
+  const [shelf, setShelf] = useState<ShelfItem[] | null>(null);
+  const [shelfError, setShelfError] = useState('');
+  const [lib, setLib] = useState<LibraryEntry[] | null>(null);
+  const [libQ, setLibQ] = useState('');
+  const [allRecent, setAllRecent] = useState(false);
+  useEffect(() => { practiceApi.library().then(setLib, () => setLib([])); }, []);
+  const stats = libraryStats(lib ?? []);
+  const counts = { loops: (lib ?? []).filter((e) => e.kind !== 'point').length, points: (lib ?? []).filter((e) => e.kind === 'point').length };
+
+  const refresh = () => practiceApi.shelf().then(setShelf, (e: Error) => { setShelf([]); setShelfError(e.message); });
+  useEffect(() => { void refresh(); document.title = 'LoopMe'; }, []);
+
+  const refreshLibrary = () => { void refresh(); void practiceApi.library().then(setLib); };
+
+  const go = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = canonicalVideoId(link);
+    if (!id) { setError('That does not look like a YouTube link. Paste a watch, youtu.be, shorts or embed URL.'); return; }
+    navigate(nav(id, startFromLink(link)));
+  };
+
+  const themeAttrs = useThemeAttrs();
+  return (
+    <main className="pr pr-landing pr-home" {...themeAttrs}>
+      <header className="pr-top">
+
+        <Brand home />
+        <span className="pr-spacer" />
+        <div className="pr-tools"><MetronomeControl /><ThemePicker /></div>
+      </header>
+      <section className="pr-intro" aria-labelledby="pr-intro-title">
+        <div><h2 id="pr-intro-title">One more time, at your tempo.</h2>
+          <p>Slow down a YouTube lesson, loop the tricky bars, and save your place.</p>
+        <a href="https://github.com/tamirgal/loopme" target="_blank" rel="noreferrer">Open source on GitHub ↗</a></div>
+      <form className="pr-open" onSubmit={go} data-testid="open-form">
+        <label htmlFor="pr-link" className="pr-open-label">Open a YouTube video</label>
+        <div className="pr-open-row">
+          <span className="pr-field">
+            <LinkIcon />
+            <input id="pr-link" type="text" inputMode="url" autoComplete="off" placeholder="Paste a YouTube URL"
+              value={link} onChange={(e) => { setLink(e.target.value); setError(''); }} aria-invalid={!!error} aria-describedby={error ? 'pr-link-err' : undefined} />
+          </span>
+          <button type="submit" className="pr-primary">Start practicing</button>
+        </div>
+        {error && <p id="pr-link-err" className="pr-error" role="alert">{error}</p>}
+      </form>
+
+      </section>
+      <div className="pr-home-workspace">
+      <section className={shelf?.length ? "pr-recent populated" : "pr-recent"} aria-labelledby="pr-shelf-h">
+        <h2 id="pr-shelf-h">Continue practicing</h2>
+        {shelf === null && <p className="pr-fine">Loading…</p>}
+        {shelfError && <p className="pr-error" role="alert">Could not load your shelf: {shelfError}</p>}
+        {shelf && shelf.length === 0 && !shelfError && <p className="pr-fine" data-testid="shelf-empty">Nothing yet — videos you practice show up here with your place, speed and last loop.</p>}
+        <ul className={allRecent ? "pr-shelf expanded" : "pr-shelf"} data-testid="shelf">
+          {(shelf ?? []).map((s) => (
+            <li key={s.videoId} className="pr-card">
+              <a href={nav(s.videoId)} onClick={(e) => { e.preventDefault(); navigate(nav(s.videoId)); }} className="pr-card-main" aria-label={`Resume ${s.title}`}>
+                <img src={s.thumbnail} alt="" loading="lazy" width={320} height={180} onError={e => {
+                  e.currentTarget.classList.add('pr-thumbnail-fallback');
+                  e.currentTarget.src = import.meta.env.BASE_URL + 'practice-favicon.svg';
+                }} />
+                <span className="pr-card-body">
+                  <span className="pr-card-title">{s.title}</span>
+                  {s.channel && <span className="pr-card-sub">{s.channel}</span>}
+                  <span className="pr-card-resume">{s.speed}× · {countsLabel(s.loopCount, s.pointCount)}</span>
+                  {s.lastLoopName && <span className="pr-card-loop">{s.lastKind === 'point' ? '⚑ Last bookmark' : '↻ Last loop'}: <b>{s.lastLoopName}</b></span>}
+                  {s.noteSnippet && <span className="pr-card-note">“{s.noteSnippet}”</span>}
+                </span>
+                <strong className="pr-resume-action">{s.lastPositionMs >= 1000 ? `▶ Resume at ${fmtTime(s.lastPositionMs)}` : '▶ Start lesson'}</strong>
+              </a>
+              <details className="pr-card-menu"><summary aria-label={`Options for ${s.title}`}>⋯</summary>
+              <button aria-label={`Remove ${s.title} from the shelf`} title="Remove from shelf (loops are deleted with it)"
+                onClick={() => { if (confirm(`Remove “${s.title}” and its ${countsLabel(s.loopCount, s.pointCount)} from LoopMe?`)) void practiceApi.forget(s.videoId).then(refreshLibrary).catch(e => setShelfError(e.message)); }}>Remove video</button></details>
+            </li>
+          ))}
+        </ul>
+        {(shelf?.length ?? 0) > 1 && <button className="pr-recent-toggle" aria-expanded={allRecent} onClick={() => setAllRecent(!allRecent)}>
+          {allRecent ? 'Show latest only' : `Show all ${shelf!.length} videos`}
+        </button>}
+      </section>
+      <aside className="pr-home-library" aria-label="Library tools">
+      <section className="pr-libcard" aria-labelledby="pr-lib-h" data-testid="library-card">
+        <div className="pr-libhead">
+          <h2 id="pr-lib-h">Loop library</h2>
+          <button type="submit" form="pr-home-search" className="pr-browse" data-testid="open-library">{libQ.trim() ? 'Search' : 'Browse'} →</button>
+        </div>
+          <p className="pr-counts" data-testid="library-counts">
+            {lib === null ? 'Loading…' : stats.items === 0 ? 'Nothing saved yet — press M in a video’s player to save a loop or bookmark.'
+              : `${countsLabel(counts.loops, counts.points)} · ${stats.videos} video${stats.videos === 1 ? '' : 's'}`}
+          </p>
+        <form id="pr-home-search" className="pr-libsearch" onSubmit={(e) => { e.preventDefault(); navigate(libraryLinkFor({ q: libQ })); }} role="search">
+          <label className="pr-sr" htmlFor="pr-lib-q">Search saved loops and bookmarks</label>
+          <div className="pr-open-row">
+            <span className="pr-field">
+              <SearchIcon />
+              <input id="pr-lib-q" type="search" autoComplete="off" placeholder="Search your loops" enterKeyHint="search" value={libQ} onChange={(e) => setLibQ(e.target.value)} />
+            </span>
+          </div>
+        </form>
+        {stats.topTags.length > 0 && (
+          <p className="pr-tagrow" aria-label="Popular tags">{stats.topTags.map((t) => (
+            <a key={t} className="pr-tag" href={libraryUrl({ tags: [t] })} onClick={(e) => { e.preventDefault(); navigate(libraryLinkFor({ tags: [t] })); }}>#{t}</a>))}</p>
+        )}
+      </section>
+      <BackupControls onRestore={refreshLibrary} />
+      </aside>
+      </div>
+    </main>
+  );
+}
+
+// ====================================================================== player
+
+/** A request from the Loop library: play THIS saved item. `nonce` makes a repeat of the same item a new request. */
+export interface Audition { loopId: string; startMs: number; nonce: number; play: boolean; }
+/** What the player is actually doing for the audition it has APPLIED. `loading` = the request has not landed yet. */
+export type PlaybackState = 'loading' | 'playing' | 'paused' | 'ended' | 'error' | 'blocked';
+export interface PlayerViewProps { snapshot?: PracticeVideo; shareActions?: React.ReactNode; videoId: string | null; engine?: LibraryEngine | null; navigate: (p: string) => void; embedded?: boolean; audition?: Audition | null; onMissing?: () => void; onPlayback?: (nonce: number, state: PlaybackState) => void; }
+
+/**
+ * The player page. `embedded` is the Loop library's use of it: same player, loop engine and transport, but no page
+ * header, no side panels and no saving/recall-by-digit (the library list is the list) — and `audition` drives it.
+ */
+function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = null, navigate, embedded = false, audition = null, onMissing, onPlayback }: PlayerViewProps) {
+  const videoId = videoIdOrNull ?? '';
+  const mirrorKey = namespace + ':mirror:' + videoId;
+  const [mirrored, setMirrored] = useState(false);
+  useLayoutEffect(() => {
+    if (snapshot) return;
+    try { setMirrored(localStorage.getItem(mirrorKey) === '1'); }
+    catch { setMirrored(false); }
+  }, [mirrorKey]);
+  function toggleMirror() {
+    const next = !mirrored;
+    setMirrored(next);
+    if (snapshot) return;
+    try {
+      if (next) localStorage.setItem(mirrorKey, '1');
+      else localStorage.removeItem(mirrorKey);
+    } catch { /* The toggle still works when browser storage is unavailable. */ }
+  }
+  const themeAttrs = useThemeAttrs();
+  const q = useMemo(() => new URLSearchParams(routeSearch()), []);
+  const initialStart = useRef(audition?.startMs ?? null);   // fixed at mount: a later audition must never re-open (re-load) the record
+  const simDur = q.get('sim') ? Math.max(5, Number(q.get('dur') ?? 240)) * 1000 : 0;
+  const failWith = (q.get('fail') as 'blocked' | 'unavailable' | 'network' | null) ?? undefined;
+  const t = q.get('t');
+  const linkedMs = t !== null && /^\d+(?:\.\d{1,3})?$/.test(t) && Number.isSafeInteger(Math.round(Number(t)*1000)) ? Math.round(Number(t)*1000) : null;
+  const s = usePracticeSession({
+    videoId: videoIdOrNull, engine, snapshot,
+    sim: simDur ? { durationMs: simDur, failWith } : null,
+    startOverrideMs: initialStart.current ?? linkedMs,
+  });
+  const [lib, setLib] = useState<LibraryEntry[]>([]);   // only for tag/artist suggestions while an editor is open
+  useEffect(() => { if (s.editingId && !embedded) practiceApi.library().then(setLib, () => undefined); }, [s.editingId, embedded]);
+  // The shared tag vocabulary (video + item tags of EVERY video, incl. videos with no items) feeds both tag editors.
+  const [vocab, setVocab] = useState<TagCount[]>([]);
+  // Only the LATEST read may land (a slower, older read must not overwrite a newer one), and a read is re-issued after every
+  // CONFIRMED tag write (`tagsEpoch`) — never on a timer.
+  const refreshVocab = useMemo(() => (embedded || snapshot ? () => undefined : latestOnly(() => practiceApi.tags(), setVocab)), [embedded, snapshot]);
+  useEffect(() => { refreshVocab(); }, [refreshVocab, s.editingId, s.video?.videoId, s.tagsEpoch]);
+  const videoTags = s.video?.tags ?? [];
+  // ?edit=<loopId> (from the Loop library): open that item's editor once the record has loaded.
+  const editWanted = q.get('edit');
+  const [showPassages, setShowPassages] = useState(Boolean(editWanted || snapshot));
+  useEffect(() => { if (!embedded && editWanted && s.loops.some((l) => l.id === editWanted)) s.setEditingId(editWanted); }, [editWanted, embedded, s.video?.videoId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- Loop library audition: the LATEST request only, applied once, when this video's player is ready
+  const auditioned = useRef(0);
+  const [applied, setApplied] = useState(0);   // the nonce of the last audition handled (state, so reports re-run when it lands)
+  const recallRef = useRef(s.recall); recallRef.current = s.recall;
+  useEffect(() => {
+    if (!audition || !videoIdOrNull || audition.nonce === auditioned.current) return;
+    if (s.player.status === 'loading' || !s.video || s.video.videoId !== videoIdOrNull) return;   // wait (for THIS video's record and player): re-runs when they settle
+    auditioned.current = audition.nonce; setApplied(audition.nonce);
+    const l = s.loops.find((x) => x.id === audition.loopId);
+    if (!l) { onMissing?.(); return; }
+    // With the persistent engine the library has already sent the player (loadVideoById/seek) from the click itself.
+    if (s.player.status === 'ready') recallRef.current(l, audition.play, !!engine && !simDur && l.startMs === audition.startMs);
+  }, [audition, s.player.status, s.loops, s.video]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wrap = useRef<HTMLDivElement>(null);
+  const [viewState, setViewState] = useState<View | null>(null);   // null = whole video
+  // ---- keyboard: one window listener, routed by the pure `routeKey`
+  const dispatchRef = useRef(s.dispatch); dispatchRef.current = s.dispatch;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const action = routeKey(e, {
+        tag: el?.tagName ?? 'body', role: el?.getAttribute?.('role'), editable: !!el?.isContentEditable,
+        type: el instanceof HTMLInputElement ? el.type : null,
+      });
+      if (!action) return;
+      if (snapshot && action.type === 'save') return;
+      if (embedded && (action.type === 'recall' || action.type === 'save')) return;   // the library list is the list; saving belongs to the full player
+      e.preventDefault();
+      dispatchRef.current(action);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [embedded, snapshot]);
+  // The YouTube iframe takes keyboard focus on click and then swallows every key. Reclaim it on
+  // the next tick (the click itself has already been delivered to the player).
+  useEffect(() => {
+    const reclaim = () => window.setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') { (document.activeElement as HTMLElement).blur(); window.focus(); wrap.current?.focus({ preventScroll: true }); } }, 0);
+    window.addEventListener('blur', reclaim);
+    return () => window.removeEventListener('blur', reclaim);
+  }, []);
+
+  // ---- report what the player REALLY does, tagged with the audition it belongs to (the library ignores any other nonce)
+  const atEnd = s.durationMs > 0 && s.posMs >= s.durationMs - 250;
+  const reported: PlaybackState = s.player.status === 'error' ? 'error' : s.player.status === 'loading' ? 'loading' : s.playing ? 'playing' : s.autoplayBlocked ? 'blocked' : atEnd ? 'ended' : 'paused';
+  useEffect(() => {
+    if (audition && applied === audition.nonce) onPlayback?.(audition.nonce, reported);
+  }, [audition?.nonce, applied, reported]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const title = s.video?.title || videoId || 'LoopMe';
+  const channel = s.video?.channel || '';
+  useEffect(() => { if (!embedded) document.title = title + ' — LoopMe'; }, [title, embedded]);
+  const ordered = useMemo(() => recallOrder(s.loops), [s.loops]);
+  const currentId = currentItemId(s.loops, s.range, s.selectedId);
+  const passage = ordered.find((item) => item.id === currentId);
+  const slotOf = (l: PracticeLoop) => ordered.findIndex((x) => x.id === l.id) + 1;
+  const blocked = s.player.status === 'error';
+  const intent = saveIntent(s.range);
+  const [moreSave, setMoreSave] = useState(false);
+  useEffect(() => setMoreSave(false), [intent, videoId]);
+  const saveLabel = intent === 'loop' ? 'Save loop' : intent === 'point-at-a' ? 'Save bookmark at A' : 'Save bookmark';
+  const saveTip = intent === 'loop' ? 'saves the A to B range as a loop' : intent === 'point-at-a' ? 'only A is set, so it saves a bookmark at A' : 'saves a bookmark at the current position';
+  const hereLabel = intent === 'point-at-a' ? 'Save bookmark here' : 'Save bookmark';
+  const view = viewState ? clampView(viewState, s.durationMs) : fullView(s.durationMs);
+
+  const skimControls = (
+    <span className="pr-skim" role="group" aria-label="Skim">
+      <button onClick={() => s.dispatch({ type: 'skim', ms: -5000 })} disabled={blocked} aria-label="Back 5 seconds" title="Back 5 seconds (←)">← 5s</button>
+      <button onClick={() => s.dispatch({ type: 'skim', ms: 5000 })} disabled={blocked} aria-label="Forward 5 seconds" title="Forward 5 seconds (→)">5s →</button>
+    </span>
+  );
+  if (s.loadError) return (
+    <main className="pr" {...themeAttrs}><header className="pr-top"><Brand /><span className="pr-spacer" /><div className="pr-tools"><MetronomeControl /><ThemePicker /></div></header>
+      <p className="pr-error" role="alert">Could not open this video: {s.loadError}</p></main>
+  );
+
+  const artist = s.video?.artist ?? '';
+  // The item to hand back: what the working range says, else the one the library sent us to edit (the range may not have been persisted yet).
+  const libItem = currentId ?? (editWanted && s.loops.some((l) => l.id === editWanted) ? editWanted : null);
+  const libHref = libraryLinkFor({ videoId, loopId: libItem }, true);
+  const Root = embedded ? 'div' : 'main';
+  return (
+    <Root className={`pr pr-player${embedded ? ' embedded' : ''}`} {...themeAttrs} ref={wrap as React.RefObject<HTMLDivElement>} tabIndex={-1}>
+      {embedded ? (videoIdOrNull &&
+        <header className="pr-embed-top">
+          <div className="pr-titles"><h2 title={title}>{title}</h2>{(artist || channel) && <span className="pr-channel">{[artist, artist && channel !== artist ? channel : ''].filter(Boolean).join(' · ') || channel}</span>}</div>
+          <a className="pr-yt" href={nav(videoId, null, currentId)} onClick={(e) => { e.preventDefault(); navigate(nav(videoId, posRound(s.posMs), currentId)); }}>Edit in full player →</a>
+          <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">YouTube ↗</a>
+        </header>
+      ) : (
+      <header className="pr-top">
+        <Brand />
+        <span className="pr-spacer" />
+        {!snapshot && <a className="pr-yt" href={libHref} data-testid="to-library" onClick={(e) => { e.preventDefault(); navigate(libHref); }}>Loop library →</a>}
+        <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">Open on YouTube ↗</a>
+        <div className="pr-tools"><MetronomeControl /><ThemePicker /></div>
+      </header>
+      )}
+      {shareActions}
+      {simDur > 0 && !embedded && <p className="pr-sim" role="status">Simulated player (?sim=1) — a test clock, not YouTube.</p>}
+
+      <div className="pr-layout">
+        <section className="pr-stage" aria-label="Player">
+          {!embedded && <header className="pr-session-heading">
+            <div className="pr-session-kind">{passage ? (isPoint(passage) ? 'Bookmark' : 'Loop') : 'Practice session'}
+              {passage && <span> · {fmtTime(passage.startMs, true)}{passage.endMs !== null && ` – ${fmtTime(passage.endMs, true)}`}</span>}
+            </div>
+            <h1>{passage?.name || title}</h1>
+            {passage?.name && <p className="pr-session-source">{title}</p>}
+            {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
+          </header>}
+          <div className="pr-video">
+            <div ref={s.hostRef} className={mirrored ? "pr-video-host mirrored" : "pr-video-host"} data-testid="video-host" />
+            {embedded && !videoIdOrNull && <div className="pr-overlay pr-lib-empty" data-testid="lib-empty-player"><p>Choose a loop or bookmark to play</p></div>}
+            {videoIdOrNull && s.player.status === 'loading' && <div className="pr-overlay" role="status">Loading player…</div>}
+            {s.autoplayBlocked && !s.playing && s.player.status === 'ready' && (
+              <div className="pr-overlay pr-autoplay" role="alert" data-testid="autoplay-blocked">
+                <span>Your browser blocked automatic playback.</span>
+                <button type="button" className="pr-primary" data-testid="autoplay-play" autoFocus
+                  onClick={() => s.play()}>▶ Play from {fmtTime(Math.round(s.posMs), true)}</button>
+              </div>
+            )}
+            {s.player.status === 'error' && (
+              <div className="pr-overlay pr-blocked" role="alert" data-testid="player-error">
+                <b>{s.player.kind === 'blocked' ? 'This video can’t be played here' : s.player.kind === 'network' ? 'Player unavailable' : 'Video unavailable'}</b>
+                <span>{s.player.message}</span>
+                <a className="pr-primary" href={watchUrl(videoId)} target="_blank" rel="noreferrer">Watch on YouTube ↗</a>
+                <span className="pr-fine">Your saved loops are still here.</span>
+              </div>
+            )}
+          </div>
+
+          <div className="pr-controls pr-transport" role="group" aria-label="Playback">
+            <div className="pr-playback-buttons">
+              <button onClick={s.togglePlay} disabled={blocked} className="pr-primary pr-play"
+                aria-label={s.playing ? 'Pause' : 'Play'} title={s.playing ? 'Pause (Space)' : 'Play (Space)'} data-testid="play">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                  <path d={s.playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M6 3.5v17l14-8.5z'} />
+                </svg>
+              </button>
+              <button onClick={() => s.dispatch({ type: 'restartA' })} disabled={s.range.startMs === null || s.player.status !== 'ready'}
+                data-testid="restart-a" aria-label="Restart from A (R)" title="Restart from A (R)">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 3v5h5M3.5 8a9 9 0 1 1-.3 7M9 16l3-8 3 8M10 13.5h4" />
+                </svg>
+              </button>
+              <button onClick={s.restartFromB} disabled={s.range.endMs === null || s.player.status !== 'ready'}
+                aria-label="Restart from B" title="Play from B and use it as the next A marker">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 3v5h-5M20.5 8a9 9 0 1 0 .3 7M10 8h2.5a2 2 0 0 1 0 4H10m0-4v8h2.8a2 2 0 0 0 0-4H10" />
+                </svg>
+              </button>
+            </div>
+            <button type="button" className="pr-mirror" aria-label="Mirror video" aria-pressed={mirrored}
+              title="Mirror video horizontally" disabled={!videoId} onClick={toggleMirror}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                <path d="M12 2v20" strokeDasharray="3 2" /><path d="M3 18l6-12v12zM21 18L15 6v12z" />
+              </svg><span>Mirror</span>
+            </button>
+            {skimControls}
+            <div className="pr-rate" role="group" aria-label="Playback speed">
+              <button type="button" aria-label="Slower" title="Decrease playback speed"
+                disabled={s.player.status !== 'ready' || !s.rates.some(r => r < s.rate)} onClick={() => s.stepSpeed(-1)}>−</button>
+              <label className="pr-rate-picker">
+                <span aria-hidden="true">Speed</span>
+                <select aria-label="Playback speed" value={s.rate} onChange={(e) => s.setSpeed(Number(e.target.value))}
+                  disabled={s.player.status !== 'ready'} data-testid="speed">
+                  {s.rates.map((r) => <option key={r} value={r}>{r}×</option>)}
+                </select>
+                <svg aria-hidden="true" width="10" height="10" viewBox="0 0 12 12" fill="none">
+                  <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </label>
+              <button type="button" aria-label="Faster" title="Increase playback speed"
+                disabled={s.player.status !== 'ready' || !s.rates.some(r => r > s.rate)} onClick={() => s.stepSpeed(1)}>+</button>
+            </div>
+          </div>
+          <Timeline durationMs={s.durationMs} posMs={s.posMs} range={s.range} chapters={[]} activeIdx={-1}
+            view={view} onView={setViewState} onSeek={s.seek} onRange={s.setRange} pins={s.loops.filter(isPoint).map((l) => l.startMs)}
+            timingFields={<>
+            <div className="pr-mobile-skim">{skimControls}</div>
+              <div className="pr-abfields" role="group" aria-label="Loop start and end — type a time">
+                <TimeField label="A (start)" testId="a-field" valueMs={s.range.startMs} placeholder="not set" onCommit={(t) => s.commitEndpoint('start', t)} />
+                <TimeField label="B (end)" testId="b-field" valueMs={s.range.endMs} placeholder="not set" onCommit={(t) => s.commitEndpoint('end', t)} />
+                <span className="pr-fine pr-ab-len" data-testid="ab-length">{rangeComplete(s.range) ? `${(((s.range.endMs as number) - (s.range.startMs as number)) / 1000).toFixed(2)} s` : 'Type a time, or press [ and ]'}</span>
+              </div>
+
+            <button onClick={s.clearRange} disabled={s.range.startMs === null}>Clear range</button>
+          </>}>
+            <div className="pr-controls pr-loop-actions" role="group" aria-label="Loop controls">
+              <span className="pr-group" role="group" aria-label="Loop range">
+                <button onClick={s.setA} disabled={blocked} data-testid="set-a">Set A<kbd>[</kbd></button>
+                <button onClick={s.setB} disabled={blocked} data-testid="set-b">Set B<kbd>]</kbd></button>
+                <button onClick={s.toggleLoop} aria-pressed={s.range.enabled && rangeComplete(s.range)} className={s.range.enabled && rangeComplete(s.range) ? 'on' : ''} data-testid="loop-toggle">
+                  Loop {s.range.enabled && rangeComplete(s.range) ? 'on' : 'off'}<kbd>L</kbd></button>
+              </span>
+              {!embedded && !snapshot && <div className="pr-savegroup" role="group" aria-label="Save">
+                <button onClick={() => { setMoreSave(false); void s.saveLoop(); }} className="pr-save" data-testid="save-loop"
+                  aria-label={`${saveLabel} (M)`} title={`${saveLabel} (M) — ${saveTip}`}>
+                  {intent === 'point-at-a' ? 'Save at A' : saveLabel}<kbd>M</kbd></button>
+                {intent !== 'point-here' && <button type="button" className="pr-save-options" aria-label="More save options"
+                  aria-expanded={moreSave} onClick={() => setMoreSave(!moreSave)}>▾</button>}
+              </div>}
+              {!embedded && moreSave && intent !== 'point-here' && <div className="pr-save-extra">
+                <button onClick={() => { setMoreSave(false); void s.bookmarkHere(); }} data-testid="bookmark-here" disabled={blocked}
+                  aria-label={hereLabel}>{hereLabel}</button>
+              </div>}
+            </div>
+          </Timeline>
+          {!embedded && linkedMs !== null && s.video && <button onClick={() => void s.bookmarkLinked(linkedMs)}>Save linked instant · {fmtTime(linkedMs, true)}</button>}
+          {!embedded && <aside className="pr-shortcuts" aria-label="Keyboard shortcuts"><p className="pr-hints" data-testid="hints">
+            <span><kbd>Space</kbd> play/pause</span><span><kbd>←</kbd><kbd>→</kbd> skim 5s (<kbd>Shift</kbd> 1s)</span>
+            <span><kbd>[</kbd><kbd>]</kbd> set A / B</span>{!snapshot && <span><kbd>M</kbd> save loop or bookmark</span>}<span><kbd>1</kbd>–<kbd>9</kbd> recall loop or bookmark</span>
+            <span><kbd>L</kbd> loop on/off</span><span><kbd>R</kbd> restart from A</span><span><kbd>-</kbd><kbd>=</kbd> speed</span>
+            <span className="pr-fine">Shortcuts pause while you type in a name or note.</span>
+          </p></aside>}
+          <p className="pr-status" role="status" aria-live="polite" data-testid="status">{s.message}</p>
+        </section>
+
+        {!embedded && <aside className="pr-side">
+          <section className="pr-panel show" aria-label="Loops and bookmarks" data-testid="loops-panel">
+            <div className="pr-panel-head">
+              <h2 className="pr-passages-title">Loops and bookmarks</h2>
+              <button className="pr-passages-toggle" aria-expanded={showPassages} aria-controls="pr-passages" onClick={() => setShowPassages(!showPassages)}>
+                Loops and bookmarks ({s.loops.length}) <span aria-hidden="true">{showPassages ? '▴' : '▾'}</span>
+              </button>
+            </div>
+            <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
+              {!snapshot && <><TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
+                placeholder="Tag the whole video, then Enter" onChange={s.setVideoTags} />
+              {(s.tagState.saving || s.tagState.dirty || s.tagState.error) && (
+                <p className={s.tagState.error ? 'pr-error' : 'pr-fine'} role={s.tagState.error ? 'alert' : 'status'} data-testid="video-tags-state">
+                  {s.tagState.error ? <>Video tags not saved yet ({s.tagState.error}). <button type="button" onClick={s.retryVideoTags}>Retry</button></> : 'Saving video tags…'}</p>)}
+              <p className="pr-fine" data-testid="video-tags-help">Applies to all passages in this video.</p></>}
+              {snapshot && !s.loops.length && <p>No shared passages.</p>}
+              {!snapshot && s.loops.length === 0 && <p className="pr-fine" data-testid="no-loops">Press <kbd>[</kbd> and <kbd>]</kbd> to mark a section, then <kbd>M</kbd> to save a loop — or press <kbd>M</kbd> alone (or <b>Save bookmark</b>) to keep a single moment. Loops can overlap.</p>}
+              <ul className="pr-loops" data-testid="loops-list">
+                {ordered.map((l) => (
+                  <LoopRow readOnly={!!snapshot} key={l.id} loop={l} slot={slotOf(l)} active={currentId === l.id} editing={s.editingId === l.id} flash={s.flashId === l.id}
+                    onSelect={() => s.recall(l, !!snapshot)} onEdit={(patch, immediate) => s.editLoop(l.id, patch, immediate)} onFlush={() => s.flushLoop(l.id)}
+                    onTime={(which, text) => s.editLoopTime(l.id, which, text)}
+                    artist={artist} onArtist={s.setArtist} onTag={(t) => navigate(libraryLinkFor({ tags: [t] }))} vocab={vocab} videoTags={videoTags} artistHints={artistSuggestions(lib, '', 40)}
+                    onToggleEdit={() => s.setEditingId(s.editingId === l.id ? null : l.id)}
+                    onDelete={() => { if (!l.notes.trim() || confirm(`Delete “${l.name}” and its note?`)) s.deleteLoop(l.id); }} />
+                ))}
+              </ul>
+              {!snapshot && s.loops.length > 0 && <div><CopyLibraryLink videoId={videoId} /></div>}
+            </div>
+          </section>
+        </aside>}
+      </div>
+    </Root>
+  );
+}
+const posRound = (ms: number) => Math.round(ms);
+
+/**
+ * One loop: a dense summary row (index · name · start→end · duration). Only the loop being EDITED opens its editor —
+ * name, typed start/end, and the note ("Add a note…" when empty). Edits live in the session state, so closing or switching the
+ * editor never loses a note.
+ */
+function LoopRow({ readOnly, loop, slot, active, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
+  readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
+  artist: string; onArtist: (a: string) => void; onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[]; artistHints: string[];
+  onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[] }, immediate?: boolean) => void; onFlush: () => void;
+  onTime: (which: 'start' | 'end', text: string) => string | null; onToggleEdit: () => void; onDelete: () => void;
+}) {
+  const [name, setName] = useState(loop.name);
+  const li = useRef<HTMLLIElement>(null);
+  const point = isPoint(loop);
+  useEffect(() => { setName(loop.name); }, [loop.name]);
+  useEffect(() => { if (flash) li.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [flash]);
+  useLayoutEffect(() => {
+    const row = li.current;
+    if (!editing || !row) return;
+    const { top, bottom } = row.getBoundingClientRect();
+    const header = row.closest('main')?.querySelector('.pr-top');
+    const inset = (header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().height : 0) + 8;
+    if (top < inset || bottom > window.innerHeight) {
+      // Reveal the entire form when it fits, or its beginning on a short screen.
+      const offset = top < inset ? top - inset : Math.min(top - inset, bottom - window.innerHeight + 8);
+      window.scrollBy(0, offset);
+    }
+  }, [editing]);
+  const commitName = () => { const v = name.trim() || loop.name; setName(v); if (v !== loop.name) onEdit({ name: v }); onFlush(); };
+  return (
+    <li ref={li} className={`pr-loop${point ? ' point' : ''}${active ? ' active' : ''}${editing ? ' editing' : ''}${flash ? ' flash' : ''}`} data-testid="loop-row">
+      <div className="pr-loop-head">
+      <button className="pr-loop-row" onClick={onSelect} aria-current={active ? 'true' : undefined}
+        aria-label={point
+          ? `Bookmark ${loop.name} at ${fmtTime(loop.startMs, true)}${slot <= 9 ? `, key ${slot}` : ''}`
+          : `Loop ${loop.name}, ${fmtTime(loop.startMs, true)} to ${fmtTime(loop.endMs as number, true)}, ${(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)} seconds${slot <= 9 ? `, key ${slot}` : ''}`}
+        title={point ? 'Go to this bookmark' : 'Loop this range'}>
+        <span className="pr-slot">{slot <= 9 ? slot : '·'}</span>
+        <span className="pr-loop-title"><span className="pr-kind" aria-hidden="true">{point ? '⚑' : '↻'}</span> {loop.name}</span>
+        <span className="pr-loop-meta">
+          <span className="pr-loop-times" data-kind={point ? 'point' : 'loop'}>
+            <span className="pr-time">{fmtTime(loop.startMs, true)}</span>{!point && <>–<span className="pr-time">{fmtTime(loop.endMs as number, true)}</span></>}</span>
+          <span className="pr-loop-dur">{point ? 'point' : `${(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)}s`}</span>
+        </span>
+      </button>
+      {!readOnly && <button className="pr-loop-edit" onClick={onToggleEdit} aria-expanded={editing} data-testid="loop-edit-toggle"
+        aria-label={`${editing ? 'Close editor for' : 'Edit'} ${loop.name}`} title={editing ? 'Close the editor' : 'Edit name, times and note'}>
+        {editing ? 'Done' : 'Edit'}</button>}
+      </div>
+      {readOnly && loop.notes && <p className="pr-fine">{loop.notes}</p>}
+      {!editing && unionTags(videoTags, loop.tags).length > 0 && (
+        <p className="pr-tagrow pr-loop-tags" aria-label="Tags">{unionTags(videoTags, loop.tags).map((t) => (
+          readOnly ? <span className="pr-tag" key={t}>#{t}</span> : <a key={t} className={`pr-tag${videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? ' inh' : ''}`} href={libraryUrl({ tags: [t] })} onClick={(e) => { e.preventDefault(); onTag(t); }} title={videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? 'From the video — show everything tagged this in the Loop library' : 'Show everything tagged this in the Loop library'} data-testid="loop-tag-link">#{t}</a>))}</p>
+      )}
+      {editing && (
+        <div className="pr-loop-editor" data-testid="loop-editor">
+          <label className="pr-timefield wide"><span className="pr-tf-label">Name</span>
+            <input className="pr-loop-name" aria-label="Loop name" value={name} maxLength={120} onChange={(e) => { setName(e.target.value); if (e.target.value.trim()) onEdit({ name: e.target.value }); }}
+              onBlur={commitName} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setName(loop.name); e.currentTarget.blur(); } }} /></label>
+          <div className="pr-loop-times-edit">
+            <TimeField label={point ? 'At (A)' : 'Start (A)'} testId="loop-start" compact valueMs={loop.startMs} onCommit={(t) => onTime('start', t)} />
+            <TimeField label="End (B) — optional" testId="loop-end" compact valueMs={loop.endMs} placeholder="none" onCommit={(t) => onTime('end', t)} />
+          </div>
+          {videoTags.length > 0 && (
+            <div className="pr-tags" data-testid="inherited-tags">
+              <span className="pr-tf-label">Inherited from the video (edit under “Video tags”)</span>
+              <div className="pr-tagrow" role="list">{videoTags.map((t) => <span key={t} role="listitem" className="pr-tag inh">#{t}</span>)}</div>
+            </div>)}
+          <TagInput label="Item tags" inputLabel={`Add a tag to ${loop.name}`} testId="tag-editor" tags={loop.tags ?? []} vocab={vocab} also={videoTags}
+            placeholder="Add an item tag, then Enter" onChange={(tags) => onEdit({ tags }, true)} />
+          <ArtistField artist={artist} hints={artistHints} onCommit={onArtist} />
+          <label className="pr-timefield wide"><span className="pr-tf-label">{loop.notes ? 'Note' : 'Add a note'}</span>
+            <textarea className="pr-loop-notes" aria-label={`Notes for ${loop.name}`} placeholder="Add a note…" rows={loop.notes ? 3 : 2} value={loop.notes} maxLength={4000}
+              onChange={(e) => onEdit({ notes: e.target.value })} onBlur={onFlush} /></label>
+          <button className="pr-loop-del" onClick={onDelete} aria-label={`Delete ${loop.name}`}>{point ? 'Delete bookmark' : 'Delete loop'}</button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The performer of the whole video — distinct from the uploader, optional, with the artists already used as suggestions. */
+function ArtistField({ artist, hints, onCommit }: { artist: string; hints: string[]; onCommit: (a: string) => void }) {
+  const [v, setV] = useState(artist);
+  useEffect(() => setV(artist), [artist]);
+  const commit = () => { const n = v.replace(/\s+/g, ' ').trim(); setV(n); if (n !== artist) onCommit(n); };
+  const id = useRef(`pr-artists-${Math.random().toString(36).slice(2, 8)}`).current;
+  return (
+    <label className="pr-timefield wide"><span className="pr-tf-label">Artist (whole video — not the uploader)</span>
+      <input type="text" list={id} aria-label="Artist" data-testid="artist-input" value={v} maxLength={120} placeholder="e.g. John Nathan Cordy" onChange={(e) => setV(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setV(artist); e.currentTarget.blur(); } }} />
+      <datalist id={id}>{hints.map((h) => <option key={h} value={h} />)}</datalist>
+    </label>
+  );
+}

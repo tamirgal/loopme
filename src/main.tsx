@@ -1,0 +1,19 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PracticePage } from './client/practice/PracticePage';
+import { DemoLanding } from './DemoLanding';
+import './base.css';
+
+function App() {
+  const [route, setRoute] = useState(location.hash);
+  useEffect(() => {
+    const update = () => setRoute(location.hash);
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+  if (!route) return <DemoLanding />;
+  const path = route.split('?')[0];
+  const id = path === '#/library' ? 'library' : /^#\/video\/([\w-]{11})$/.exec(path)?.[1] ?? null;
+  return <PracticePage videoId={id} route={route} navigate={url => { location.hash = url; }} />;
+}
+createRoot(document.getElementById('root')!).render(<App />);

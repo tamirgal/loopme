@@ -1,0 +1,262 @@
+"""Exercise dist on an ordinary static host with a fresh browser profile."""
+import json
+import os
+import shutil
+import tempfile
+import threading
+import zlib
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def check_full_list(page):
+    listing = page.get_by_test_id("loops-list")
+    assert listing.evaluate("""list => getComputedStyle(list).maxHeight === 'none'
+        && list.scrollHeight <= list.clientHeight + 1"""), "Closed loop list is clipped"
+
+
+def check_last_editor(page):
+    check_full_list(page)
+    row = page.get_by_test_id("loop-row").last
+    toggle = row.get_by_test_id("loop-edit-toggle")
+    toggle.click()
+    editor = row.get_by_test_id("loop-editor")
+    expect(editor).to_be_visible()
+    assert editor.evaluate("""editor => {
+        const list = editor.closest('.pr-loops').getBoundingClientRect();
+        const form = editor.getBoundingClientRect();
+        return form.top >= list.top && form.bottom <= list.bottom + 1;
+    }"""), "Expanded editor is clipped by the loop list"
+    field = row.get_by_test_id("tag-editor-input")
+    tag = "swing" if page.viewport_size["width"] > 600 else "shuffle"
+    field.fill(tag)
+    row.get_by_role("option", name=f"Create tag “{tag}”").click()
+    expect(row.get_by_test_id("tag-editor-chip").filter(has_text=tag)).to_be_visible()
+    toggle.click()
+    expect(editor).to_have_count(0)
+    check_full_list(page)
+
+
+def check(browser, base, directory):
+    context = browser.new_context(viewport={"width": 1366, "height": 900})
+    page = context.new_page()
+    errors, requests = [], []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("request", lambda req: requests.append(req.url))
+    page.goto(base)
+    expect(page.get_by_role("button", name="Desktop")).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("link", name="Open LoopMe").click()
+    expect(page.get_by_test_id("shelf-empty")).to_be_visible()
+    page.reload()
+    expect(page.get_by_test_id("shelf-empty")).to_be_visible()
+    for path in page.locator('link[rel="icon"],link[rel="stylesheet"],script[src]').evaluate_all(
+        "els => els.map(el => el.href || el.src)"
+    ):
+        assert path.startswith(base) and page.request.get(path).ok, path
+
+    video = base + "#/video/aaaaaaaaaaa?sim=1"
+    page.goto(video)
+    mirror = page.get_by_role("button", name="Mirror video")
+    expect(mirror).to_have_attribute("aria-pressed", "false")
+    mirror.click()
+    expect(page.get_by_test_id("video-host")).to_have_css("transform", "matrix(-1, 0, 0, 1, 0, 0)")
+    page.reload()
+    expect(mirror).to_have_attribute("aria-pressed", "true")
+    mirror.click()
+    expect(page.get_by_test_id("video-host")).to_have_css("transform", "none")
+    page.locator(".pr-timing summary").click()
+    for field, value in [("a-field", "12.345"), ("b-field", "17.891")]:
+        inp = page.get_by_test_id(field)
+        inp.fill(value)
+        inp.press("Enter")
+    page.get_by_test_id("save-loop").click()
+    expect(page.get_by_test_id("status")).to_contain_text("Saved loop")
+    rows = page.get_by_test_id("loop-row")
+    expect(rows).to_have_count(1)
+    page.reload()
+    expect(rows).to_have_count(1)
+    expect(page.get_by_test_id("loop-toggle")).to_have_attribute("aria-pressed", "true")
+    page.get_by_test_id("loop-edit-toggle").click()
+    artist = page.get_by_test_id("artist-input")
+    artist.fill("Cordy")
+    artist.press("Enter")
+    page.get_by_role("textbox", name="Notes for Loop 1").fill("soft attack")
+    for label, tag in [("Add a video tag", "rhythm"), ("Add a tag to Loop 1", "accent")]:
+        field = page.get_by_label(label, exact=True)
+        field.fill(tag)
+        field.press("Enter")
+
+    expect(page.get_by_test_id("tag-editor-chip")).to_contain_text("accent")
+    page.get_by_test_id("loop-edit-toggle").click()
+    page.goto(video + "&t=90")
+    page.reload()
+    expect(rows).to_have_count(1)
+    expect(page.get_by_test_id("loop-toggle")).to_have_attribute("aria-pressed", "false")
+    page.wait_for_function("window.__practiceSim?.adapter.getTimeMs() === 90000")
+    page.get_by_test_id("play").click()
+    page.wait_for_function("window.__practiceSim.adapter.getTimeMs() > 90250")
+    page.get_by_test_id("play").click()
+    linked = page.get_by_role("button", name="Save linked instant", exact=False)
+    linked.click()
+    linked.click()
+    expect(rows).to_have_count(2)
+    page.get_by_label("More save options").click()
+    page.get_by_test_id("bookmark-here").click()
+    expect(rows).to_have_count(3)
+    page.goto(video + "&t=0")
+    page.wait_for_function("window.__practiceSim?.adapter.getTimeMs() === 0")
+    expect(rows).to_have_count(3)
+
+    check_last_editor(page)
+    context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.get_by_role("button", name="Copy video loops link").click()
+    expect(page.get_by_role("status").filter(has_text="Link copied")).to_be_visible()
+    video_share = base + "#" + urlsplit(page.evaluate("navigator.clipboard.readText()")).fragment
+
+    library = base + "#/library?q=Cordy&sim=1"
+    page.goto(library)
+    page.reload()
+    expect(page.get_by_test_id("lib-search")).to_have_value("Cordy")
+    expect(page.get_by_test_id("lib-row")).to_have_count(3)
+    page.get_by_role("link", name="LoopMe home").click()
+    page.go_back()
+    expect(page.get_by_test_id("lib-search")).to_have_value("Cordy")
+    page.go_forward()
+    expect(page.get_by_test_id("open-form")).to_be_visible()
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Export file").click()
+    file = directory / "backup.json"
+    download.value.save_as(file)
+    data = json.loads(file.read_text())
+    loop, = [i for i in data["items"] if i["endMs"] is not None]
+    assert (loop["startMs"],loop["endMs"],loop["notes"],loop["tags"]) == (12345,17891,"soft attack",["accent"])
+    points = sorted(i["startMs"] for i in data["items"] if i["endMs"] is None)
+    assert points[0] == 90000 and points[1] > 90250
+    assert data["videos"][0]["tags"] == ["rhythm"]
+    context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.get_by_role("button", name="Copy library link").click()
+    expect(page.get_by_role("status").filter(has_text="Link copied")).to_be_visible()
+    link = page.evaluate("navigator.clipboard.readText()")
+    assert link.startswith("https://tamirgal.github.io/loopme/#")
+    shared = base + "#" + urlsplit(link).fragment
+    packed_chars = len(urlsplit(link).fragment) - 2
+    zipped_json = zlib.compress(json.dumps(data, separators=(",", ":")).encode(), 9)
+    print(f"Three passages: {len(link)} URL characters; payload {packed_chars} vs {(len(zipped_json)*4+2)//3} for compressed JSON.")
+    fresh = browser.new_context(viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
+    phone = fresh.new_page()
+    phone.on("pageerror",lambda exc: errors.append(str(exc)))
+    phone.on("request",lambda req: requests.append(req.url))
+    phone.goto(base)
+    expect(phone.get_by_role("button", name="Mobile")).to_have_attribute("aria-pressed", "true")
+    phone.get_by_role("link", name="Open LoopMe").click()
+    expect(phone.get_by_test_id("shelf-empty")).to_be_visible()
+    phone.locator('input[type="file"]').set_input_files(file)
+    expect(phone.get_by_text("Restored 1 videos and 3 items.")).to_be_visible()
+    phone.goto(base + "#/library?q=Cordy+soft+rhythm+accent&sim=1")
+    expect(phone.get_by_test_id("lib-row")).to_have_count(1)
+    phone.goto(video)
+    expect(phone.get_by_test_id("loop-row")).to_have_count(3)
+    expect(phone.get_by_test_id("loops-panel")).to_be_visible()
+    assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert phone.evaluate("document.documentElement.scrollWidth <= 390")
+    phone.get_by_role("combobox", name="Playback speed").select_option("0.5")
+    expect(phone.get_by_test_id("speed")).not_to_have_value("1")
+    phone.get_by_role("button", name="Loops and bookmarks", exact=False).click()
+    check_last_editor(phone)
+    # A shared video opens directly, including when a different local version exists.
+    phone.goto(video_share)
+    expect(phone.get_by_test_id("loop-row")).to_have_count(3)
+    expect(phone.get_by_test_id("loop-edit-toggle")).to_have_count(0)
+    expect(phone.get_by_text("soft attack", exact=True)).to_be_visible()
+    phone.get_by_role("button", name="Update my library").click()
+    expect(phone.get_by_label("Version to save")).to_have_value("local")
+    phone.get_by_test_id("loop-row").first.get_by_role("button").click()
+    phone.get_by_role("link", name="LoopMe home").click()
+    with phone.expect_download() as download:
+        phone.get_by_role("button", name="Export file").click()
+    before = json.loads(Path(download.value.path()).read_text())
+    phone.goto(video_share)
+    phone.get_by_test_id("loop-row").last.get_by_role("button").click()
+    phone.get_by_role("link", name="LoopMe home").click()
+    with phone.expect_download() as download:
+        phone.get_by_role("button", name="Export file").click()
+    assert json.loads(Path(download.value.path()).read_text()) == before
+
+    visitor = browser.new_context()
+    guest = visitor.new_page()
+    guest.goto(video_share)
+    expect(guest.get_by_role("button", name="Add to my library")).to_be_visible()
+    guest.get_by_test_id("loop-row").first.get_by_role("button").click()
+    guest.get_by_role("link", name="LoopMe home").click()
+    expect(guest.get_by_test_id("shelf-empty")).to_be_visible()
+    guest.goto(video_share)
+    guest.get_by_role("button", name="Add to my library").click()
+    expect(guest.get_by_test_id("loop-edit-toggle")).to_have_count(3)
+    guest.goto(video_share)
+    expect(guest.get_by_role("link", name="Open my library copy")).to_be_visible()
+    guest.get_by_role("link", name="Open my library copy").click()
+    guest.get_by_test_id("loop-edit-toggle").first.click()
+    name = guest.locator(".pr-loop-name")
+    name.fill("Local draft")
+    name.press("Enter")
+    guest.goto(video_share)
+    guest.get_by_role("button", name="Update my library").click()
+    guest.get_by_label("Version to save").select_option("shared")
+    guest.get_by_role("button", name="Save selected versions").click()
+    expect(guest.get_by_test_id("loop-edit-toggle")).to_have_count(3)
+    expect(guest.get_by_test_id("loops-list")).not_to_contain_text("Local draft")
+    visitor.close()
+
+    # Same origin, second repository base, independent library.
+    phone.goto(base.replace("/example-repo/","/fork/") + "#/")
+    expect(phone.get_by_test_id("shelf-empty")).to_be_visible()
+    phone.goto(shared.replace("/example-repo/", "/fork/"))
+    expect(phone.get_by_text("1 new loops · 2 new bookmarks · 0 already saved")).to_be_visible()
+    phone.get_by_role("link", name="Back to home").click()
+    expect(phone.get_by_test_id("shelf-empty")).to_be_visible()
+    phone.goto(shared.replace("/example-repo/", "/fork/"))
+    phone.get_by_role("button", name="Add to my library").click()
+    expect(phone.get_by_test_id("open-form")).to_be_visible()
+    expect(phone.get_by_test_id("shelf").locator("li")).to_have_count(1)
+    phone.goto(shared.replace("/example-repo/", "/fork/"))
+    expect(phone.get_by_text("0 new loops · 0 new bookmarks · 3 already saved")).to_be_visible()
+    assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    phone.goto(shared)
+    expect(phone.get_by_role("combobox")).to_have_value("local")
+    phone.get_by_role("combobox").select_option("both")
+    phone.get_by_role("button", name="Add to my library").click()
+    expect(phone.get_by_test_id("open-form")).to_be_visible()
+    expect(phone.get_by_test_id("shelf").locator("li")).to_have_count(1)
+    phone.goto(shared)
+    expect(phone.get_by_text("0 new loops · 0 new bookmarks · 3 already saved")).to_be_visible()
+    allowed_static = {"", "index.html","practice-favicon.svg","practice-favicon-16.png","practice-favicon-32.png"}
+    for url in requests:
+        u = urlsplit(url)
+        if u.netloc == urlsplit(base).netloc:
+            path = u.path.split("/",2)[-1]
+            assert path in allowed_static or path.startswith(("assets/", "demos/")), url
+    assert not errors, errors
+    fresh.close()
+    context.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as playwright:
+        directory = Path(tmp)
+        for name in ["example-repo","fork"]:
+            shutil.copytree(Path(__file__).resolve().parents[1] / "dist", directory / name)
+        handler = partial(SimpleHTTPRequestHandler, directory=tmp)
+        with ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
+            thread = threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            browser = playwright.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            try:
+                check(browser,f"http://127.0.0.1:{server.server_port}/example-repo/",directory)
+                print("Passed nested static routes, assets, desktop and phone, timestamps, backups and storage isolation.")
+            finally:
+                browser.close()
+                server.shutdown()

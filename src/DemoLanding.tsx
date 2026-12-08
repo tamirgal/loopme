@@ -56,7 +56,7 @@ export function DemoLanding() {
             </div>
           </div>
           <DemoFilm key={view} view={view} />
-          <div className="demo-credit"><span>Connected Fives · Troy Grady</span><span>00:41</span></div>
+          <div className="demo-credit"><span>Connected Fives · Troy Grady</span><span>00:54</span></div>
         </section>
       </div>
     </div>

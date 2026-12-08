@@ -11,8 +11,8 @@ function App() {
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
-  if (!route) return <DemoLanding />;
   const path = route.split('?')[0];
+  if (!route || path === '#/demo') return <DemoLanding />;
   const id = path === '#/library' ? 'library' : /^#\/video\/([\w-]{11})$/.exec(path)?.[1] ?? null;
   return <PracticePage videoId={id} route={route} navigate={url => { location.hash = url; }} />;
 }

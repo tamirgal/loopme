@@ -637,6 +637,7 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-home .pr-intro h2 { font-size: clamp(19px, 2vw, 24px); font-weight: 650; letter-spacing: -.025em; color: var(--char-ink); }
 .pr-home .pr-intro p { margin: 6px 0; color: var(--char-ink2); }
 .pr-home .pr-intro a { display: inline-block; color: var(--on-char-accent); font-size: 13px; padding-block: 4px; }
+.pr-intro-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .pr-intro .pr-open { margin: 0; padding: 0; background: transparent; border: 0; }
 .pr-intro .pr-open-row { display: grid; grid-template-columns: minmax(0,1fr) auto; }
 .pr-home .pr-intro .pr-error { color: var(--char-ink); }

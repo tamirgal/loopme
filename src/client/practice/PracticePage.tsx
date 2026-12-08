@@ -91,7 +91,11 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
       <section className="pr-intro" aria-labelledby="pr-intro-title">
         <div><h2 id="pr-intro-title">One more time, at your tempo.</h2>
           <p>Slow down a YouTube lesson, loop the tricky bars, and save your place.</p>
-        <a href="https://github.com/tamirgal/loopme" target="_blank" rel="noreferrer">Open source on GitHub ↗</a></div>
+          <nav className="pr-intro-links" aria-label="About LoopMe">
+            <a href="#/demo">Watch the demo</a>
+            <a href="https://github.com/tamirgal/loopme" target="_blank" rel="noreferrer">Open source on GitHub ↗</a>
+          </nav>
+        </div>
       <form className="pr-open" onSubmit={go} data-testid="open-form">
         <label htmlFor="pr-link" className="pr-open-label">Open a YouTube video</label>
         <div className="pr-open-row">

@@ -111,7 +111,9 @@ export class GoogleDrive implements Transport {
     });
     if (response.ok) return response;
     const error = await response.json().catch(() => ({}));
-    const reason = error.error?.errors?.[0]?.reason;
+    const detail = error?.error?.details?.find?.((d: { reason?: string } | null) => d?.reason);
+    const reason = error?.error?.errors?.[0]?.reason ?? detail?.reason;
+    const disabled = reason === 'accessNotConfigured' || reason === 'SERVICE_DISABLED' || detail?.reason === 'SERVICE_DISABLED';
     const retryable =
       response.status === 429 ||
       response.status >= 500 ||
@@ -123,9 +125,10 @@ export class GoogleDrive implements Transport {
           ? 'Google Drive is full. Free space, then retry.'
           : retryable
             ? 'Google Drive is busy. Retrying automatically.'
-            : 'Google Drive could not complete the request (' +
-              response.status +
-              '). Check access and retry.';
+            : disabled
+              ? 'Enable the Google Drive API in the Google Cloud project that owns the LoopMe OAuth client, then retry.'
+              : 'Google Drive returned ' + response.status + (reason ? ' (' + reason + ')' : '') +
+                '. ' + (error?.error?.message || 'Check access and retry.');
     throw new DriveError(response.status, retryable, message);
   }
   async account(): Promise<Account> {

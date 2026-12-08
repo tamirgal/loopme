@@ -3,9 +3,9 @@ import { CloudMark, DriveContext } from './DriveControl';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { driveStore, exportBackup } from '../api';
 import { namespace } from '../../../shared/deployment';
-import { bind, resolve, runSync, type SyncState } from './engine';
+import { bind, resolveMany, type Decision, runSync, type SyncState } from './engine';
 import { authorize, clientId, DriveError, GoogleDrive, loadGoogle } from './google';
-import { makeBatch, pathOf, project, type Conflict, type Value } from './model';
+import { makeBatch, pathOf, project } from './model';
 
 const store = driveStore();
 const tabKey = namespace + ':drive-event';
@@ -250,9 +250,9 @@ export function DriveBar({ children, reviewing }: { children: ReactNode; reviewi
     setMessage('');
     await refresh();
   }
-  async function applyChoice(c: Conflict, value: Value, both = false) {
-    if (!state || !session.current) return;
-    await resolve(store, state.session, c, value, both);
+  async function applyChoice(decisions: Decision[]) {
+    if (!state || !session.current) throw new Error('Reconnect Google Drive to apply decisions.');
+    await resolveMany(store, state.session, decisions);
     window.dispatchEvent(new Event('loopme-drive-applied'));
     notify('applied');
     await refresh();

@@ -891,3 +891,30 @@ html:has(.pr) { background: var(--paper-root); }
 .drive-versions h3 { margin: 0; font-size: 14px; color: var(--ink2); }
 .drive-versions p { white-space: pre-wrap; }
 .drive-versions button { margin-top: auto; }
+
+.drive-workbench { border: 0; padding: 0; margin: 24px 0; min-width: 0; display: flex; align-items: start; gap: 28px; }
+.drive-workbench nav { flex: 0 0 150px; display: grid; gap: 3px; }
+.pr .drive-workbench nav button { display:flex; justify-content:space-between; align-items:center; border:0; background:transparent; }
+.pr .drive-workbench [aria-pressed=true] { background:var(--field); color:var(--time); box-shadow:inset 0 0 0 1px var(--time); }
+.drive-work { flex:1; min-width:0; }
+.drive-work input { width:100%; min-height:42px; }
+.drive-rule { margin:14px 0; padding:16px; background:var(--panel); border:1px solid var(--panel-line); border-radius:10px; }
+.drive-rule > div { display:flex; gap:8px; margin:8px 0; }
+.drive-rule button { flex:none; }
+.drive-review small { color:var(--ink2); }
+.drive-change { border-bottom:1px solid var(--panel-line); }
+.pr .drive-row { display:flex; gap:12px; width:100%; align-items:center; text-align:start; border:0; background:transparent; padding:11px 4px; }
+.drive-row span:first-child { flex:1; min-width:0; }
+.drive-row small,.drive-row strong { display:block; }
+.drive-detail { padding:0 0 12px; }
+.drive-detail > button { margin: 3px 6px 0 0; }
+.drive-pages,.drive-apply { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px 0; }
+.drive-apply { position:sticky; bottom:0; background:var(--paper); border-top:1px solid var(--panel-line); }
+.pr .drive-submit { background:var(--amber); color:var(--accent-ink); font-weight:650; }
+@media(max-width:680px){
+ .drive-workbench { display:block; }
+ .drive-workbench nav { display:flex; overflow:auto; margin-bottom:12px; }
+ .drive-workbench nav button { white-space:nowrap; gap:5px; }
+ .drive-rule > div { flex-wrap:wrap; }
+ .drive-row span:nth-child(2) { max-width:38%; }
+}

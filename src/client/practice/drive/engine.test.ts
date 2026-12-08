@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { openDB } from 'idb';
 import { driveStore, type Backup } from '../api';
 import { newPracticeVideo } from '../../../shared/practice';
-import { bind, resolve, runSync, type RemoteFile, type Transport } from './engine';
+import { bind, resolve, resolveMany, runSync, type RemoteFile, type Transport } from './engine';
 import { pathOf, type Batch } from './model';
 
 const account = { id: 'synthetic-account', email: 'musician@example.test' };
@@ -14,13 +14,11 @@ class MockDrive implements Transport {
   files = new Map<string, Batch>();
   loseResponse = false;
   list = async (): Promise<RemoteFile[]> =>
-    [...this.files]
-      .reverse()
-      .map(([id, b]) => ({
-        id,
-        checksum: createHash('md5').update(JSON.stringify(b)).digest('hex'),
-        size: JSON.stringify(b).length,
-      }));
+    [...this.files].reverse().map(([id, b]) => ({
+      id,
+      checksum: createHash('md5').update(JSON.stringify(b)).digest('hex'),
+      size: JSON.stringify(b).length,
+    }));
   read = async (id: string) => structuredClone(this.files.get(id)!);
   reserve = async () => crypto.randomUUID();
   create = async (id: string, b: Batch) => {
@@ -109,6 +107,72 @@ describe('independent clients with shared mock Google Drive', () => {
     await b.sync();
     expect(d.files.size).toBe(count);
   });
+  it('applies mixed batch choices together and rolls them back if a choice is stale', async () => {
+    const drive = new MockDrive(),
+      a = await client(drive),
+      b = await client(drive);
+    await a.seed();
+    await a.sync();
+    await b.sync();
+    for (const [device, text] of [
+      [a, 'First'],
+      [b, 'Second'],
+    ] as const) {
+      await device.edit((l) => {
+        l.items[0].name = text;
+        l.items[0].notes = text;
+      });
+    }
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    const conflicts = (await a.store.state())!.conflicts;
+    expect(conflicts).toHaveLength(2);
+    const decisions = conflicts.map((conflict) => ({
+      conflict,
+      choice: pathOf(conflict.key)[2] === 'name' ? 'First' : 'Second',
+    }));
+    const stale = { ...decisions[1], conflict: { ...decisions[1].conflict, versions: [] } };
+    await expect(resolveMany(a.store, a.session, [decisions[0], stale])).rejects.toThrow('changed');
+    expect((await a.store.state())!.conflicts).toHaveLength(2);
+    await resolveMany(a.store, a.session, decisions);
+    await a.sync();
+    await b.sync();
+    expect((await b.read()).items[0]).toMatchObject({ name: 'First', notes: 'Second' });
+    expect((await b.store.state())!.conflicts).toHaveLength(0);
+  });
+  it('keeps both versions of several fields as two passages', async () => {
+    const d = new MockDrive(),
+      a = await client(d),
+      b = await client(d);
+    await a.seed();
+    await a.sync();
+    await b.sync();
+    for (const [device, text] of [
+      [a, 'Left'],
+      [b, 'Right'],
+    ] as const) {
+      await device.edit((l) => {
+        l.items[0].name = text;
+        l.items[0].notes = text;
+      });
+    }
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    const decisions = (await a.store.state())!.conflicts.map((conflict) => ({
+      conflict,
+      choice: 'Left',
+      keepBoth: true,
+    }));
+    await resolveMany(a.store, a.session, decisions);
+    await a.sync();
+    await b.sync();
+    expect((await b.read()).items.map((i) => [i.name, i.notes]).sort()).toEqual([
+      ['Left', 'Left'],
+      ['Right', 'Right'],
+    ]);
+  });
   it('preserves both notes, rejects stale review, and keeps both passages once after restart', async () => {
     const d = new MockDrive(),
       a = await client(d),
@@ -185,7 +249,10 @@ describe('independent clients with shared mock Google Drive', () => {
       a = await client(d);
     await a.seed();
     await a.sync();
-    await a.store.update((s) => ({ state: { ...s!, enabled: false, session: 'off' }, result: null }));
+    await a.store.update((s) => ({
+      state: { ...s!, enabled: false, session: 'off' },
+      result: null,
+    }));
     await a.edit((l) => {
       l.items[0].name = 'Offline edit';
     });
@@ -322,7 +389,9 @@ describe('independent clients with shared mock Google Drive', () => {
     expect((await b.store.state())!.conflicts).toHaveLength(0);
     await b.seed();
     await b.sync();
-    expect((await b.store.state())!.conflicts.some((c) => pathOf(c.key)[2] === 'present')).toBe(true);
+    expect((await b.store.state())!.conflicts.some((c) => pathOf(c.key)[2] === 'present')).toBe(
+      true,
+    );
   });
   it('splits large initial libraries on video boundaries and restores every item on a fresh client', async () => {
     const d = new MockDrive(),
@@ -354,7 +423,10 @@ describe('independent clients with shared mock Google Drive', () => {
     await db.put('videos', v);
     db.close();
     const store = driveStore(name);
-    const migrated = await store.update((s, l) => ({ state: bind(s, account), result: l.videos[0] }));
+    const migrated = await store.update((s, l) => ({
+      state: bind(s, account),
+      result: l.videos[0],
+    }));
     expect(migrated).toEqual(v);
   });
 });

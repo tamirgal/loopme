@@ -46,7 +46,14 @@ export function bind(old: SyncState | undefined, account: Account): SyncState {
   if (old && old.account.id !== account.id)
     throw new Error('Choose the Google account already linked to this library.');
   return {
-    ...(old ?? { registers: {}, baseline: [], known: {}, pending: [], conflicts: [], lastSync: null }),
+    ...(old ?? {
+      registers: {},
+      baseline: [],
+      known: {},
+      pending: [],
+      conflicts: [],
+      lastSync: null,
+    }),
     account,
     enabled: true,
     session: crypto.randomUUID(),
@@ -243,52 +250,95 @@ export async function resolve(
   choice: Value,
   keepBoth = false,
 ) {
+  return resolveMany(store, session, [{ conflict, choice, keepBoth }]);
+}
+export interface Decision {
+  conflict: Conflict;
+  choice: Value;
+  keepBoth?: boolean;
+}
+export function resolveMany(store: Store, session: string, decisions: Decision[]) {
   return store.update((old, local) => {
-    const s = check(old, session),
-      view = capture(s, local);
-    const current = renderLibrary(s.registers, local, view).conflicts.find(
-      (c) => c.key === conflict.key && !!c.excessTags === !!conflict.excessTags,
-    );
-    if (!current || !current.values.some((v) => same(v, choice)))
-      throw new Error('This conflict changed. Sync and review it again.');
-    const versions = current.versions;
-    if (!same(versions, conflict.versions))
-      throw new Error('This conflict changed. Sync and review it again.');
-    const [videoId, itemId, field] = pathOf(conflict.key);
-    if (keepBoth && itemId && field !== 'present') {
-      const original = local.items.find((i) => i.videoId === videoId && i.id === itemId);
-      if (!original) throw new Error('The passage changed. Review it again.');
-      const copy = { ...original, id: crypto.randomUUID() };
-      const alternate = conflict.values.find((v) => !same(v, choice))!;
-      if (field === 'timing' && Array.isArray(alternate)) [copy.startMs, copy.endMs] = alternate;
-      else if ((field === 'name' || field === 'notes') && typeof alternate === 'string')
-        copy[field] = alternate;
-      const copies = makeBatch(view, project({ ...local, items: [...local.items, copy] }), s.registers);
-      if (copies) enqueue(s, copies);
-    }
+    const s = check(old, session);
+    const view = capture(s, local);
+    const currentConflicts = renderLibrary(s.registers, local, view).conflicts;
+    const identity = (c: Conflict) => JSON.stringify([c.key, !!c.excessTags]);
+    const byKey = new Map(currentConflicts.map((c) => [identity(c), c]));
     const writes: Batch['writes'] = [];
-    if (conflict.excessTags) {
-      const key = JSON.stringify([videoId, itemId, 'tag', choice]);
-      writes.push({ key, value: false, replaces: Object.keys(s.registers[key]) });
-    } else {
-      writes.push({ key: conflict.key, value: choice, replaces: versions });
-      if (field === 'present' && choice === false) {
-        for (const [key, candidates] of Object.entries(s.registers)) {
-          const [v, i, f] = pathOf(key);
-          // Clear observed descendants and old tag membership, including edits concurrent with the original delete.
-          if (
-            key !== conflict.key &&
-            v === videoId &&
-            (itemId === null || i === itemId) &&
-            (f === 'present' || f === 'tag')
-          ) {
-            writes.push({ key, value: false, replaces: Object.keys(candidates) });
+    const copies = new Map<string, Partial<Backup['items'][number]>>();
+    const removed = decisions.filter(
+      (d) => pathOf(d.conflict.key)[2] === 'present' && d.choice === false,
+    );
+    for (const { conflict, choice, keepBoth } of decisions) {
+      const current = byKey.get(identity(conflict));
+      byKey.delete(identity(conflict));
+      if (
+        !current ||
+        !same(current.versions, conflict.versions) ||
+        (conflict.displayed !== undefined && !same(current.displayed, conflict.displayed)) ||
+        !current.values.some((v) => same(v, choice))
+      )
+        throw new Error('A conflict changed. Review the updated choices and try again.');
+      const versions = current.versions;
+      const [videoId, itemId, field] = pathOf(conflict.key);
+      if (
+        removed.some((d) => {
+          const [v, i] = pathOf(d.conflict.key);
+          return d.conflict !== conflict && v === videoId && (!i || i === itemId);
+        })
+      )
+        throw new Error(
+          'A deletion includes another planned change. Leave that change for later or keep the passage.',
+        );
+      if (keepBoth) {
+        if (!itemId || !['name', 'notes', 'timing'].includes(field) || current.values.length !== 2)
+          throw new Error('These versions cannot be kept as two passages.');
+        const entity = JSON.stringify([videoId, itemId]);
+        const copy = copies.get(entity) ?? {};
+        const alternate = conflict.values.find((v) => !same(v, choice))!;
+        if (field === 'timing' && Array.isArray(alternate)) [copy.startMs, copy.endMs] = alternate;
+        else if ((field === 'name' || field === 'notes') && typeof alternate === 'string')
+          copy[field] = alternate;
+        copies.set(entity, copy);
+      }
+      if (conflict.excessTags) {
+        const key = JSON.stringify([videoId, itemId, 'tag', choice]);
+        writes.push({ key, value: false, replaces: Object.keys(s.registers[key]) });
+      } else {
+        writes.push({ key: conflict.key, value: choice, replaces: versions });
+        if (field === 'present' && choice === false) {
+          for (const [key, candidates] of Object.entries(s.registers)) {
+            const [v, i, f] = pathOf(key);
+            // Clear observed descendants and old tag membership, including edits concurrent with the original delete.
+            if (
+              key !== conflict.key &&
+              v === videoId &&
+              (itemId === null || i === itemId) &&
+              (f === 'present' || f === 'tag')
+            ) {
+              writes.push({ key, value: false, replaces: Object.keys(candidates) });
+            }
           }
         }
       }
     }
-    enqueue(s, { format: 'LoopMe Drive', version: 1, id: crypto.randomUUID(), writes });
-    const library = publishView(s, local, view);
-    return { state: s, library, result: null };
+    if (writes.length)
+      enqueue(s, { format: 'LoopMe Drive', version: 1, id: crypto.randomUUID(), writes });
+    const changed = publishView(s, local, view);
+    if (!copies.size) return { state: s, library: changed, result: null };
+    const library = changed ?? local;
+    const extra = library.items.flatMap((item) => {
+      const patch = copies.get(JSON.stringify([item.videoId, item.id]));
+      return patch ? [{ ...item, ...patch, id: crypto.randomUUID() }] : [];
+    });
+    if (extra.length !== copies.size) throw new Error('A passage changed. Review it again.');
+    const base = project(library);
+    const batch = makeBatch(
+      base,
+      project({ ...library, items: [...library.items, ...extra] }),
+      s.registers,
+    );
+    if (batch) enqueue(s, batch);
+    return { state: s, library: publishView(s, library, base), result: null };
   });
 }

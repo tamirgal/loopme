@@ -150,6 +150,7 @@ export function applyBatch(registers: Registers, batch: Batch) {
 }
 
 export interface Conflict {
+  displayed?: Value;
   excessTags?: boolean;
   key: string;
   label: string;
@@ -174,6 +175,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
       if (field === 'present') value = true; // keep the affected subtree available for review
       conflicts.push({
         key,
+        displayed: value,
         label: [video, item, field].filter(Boolean).join(' · '),
         values,
         versions,

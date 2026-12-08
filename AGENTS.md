@@ -11,6 +11,13 @@ Use Node.js 22 and npm. Install with `npm ci`, run the dev server with `npm run 
 - `public/` contains favicons and redistribution notices. `.github/workflows/pages.yml` publishes the built `dist/` directory after manual dispatch.
 - `scripts/check_static.py` verifies the built application using isolated browser profiles, a temporary static server and synthetic data.
 
+## Google Drive sync and shareable links
+
+Evaluate **Google Drive sync** and **shareable links** separately when designing every new feature or changing an existing one. Recheck both before handoff. Record the decision for each in the PR description or handoff, including the reason when a feature is device-local or outside a link’s scope.
+
+- For Drive, identify which user-created data should follow the user across devices and which settings belong to one device. For synced data, cover creation, edits, deletions, stable references and order, concurrent edits, and recovery after compaction. Verify affected behavior with independent clients against the Drive mock.
+- For links, decide what the sender intends to share and what a recipient needs to open, play, or save it in a fresh browser. Check the applicable loop, video, library, and practice-list link formats. Preserve older links and exclude private or device-only state unless sharing it is explicit. Test the encode/decode round trip and the affected recipient workflow.
+
 ## Persistence
 
 The database name is `loopme:` followed by the deployment directory, including its trailing slash. IndexedDB version 3 includes practice lists and their migration marker alongside Drive sync state. Upgrade the standalone list database before copying its rows and committing the migration marker. The library retains a videos store keyed by videoId and an items store keyed by [videoId, id], indexed by videoId. Video rows hold metadata, optional artist and tags, tag revision, last position, speed, working range, selected item and dates. Item rows hold a stable identifier, integer millisecond times, name, notes, explicit tags and dates. A null end denotes a point. Derive inherited tags at read time. Write individual fields in transactions. A periodic resume write changes position independently of range, speed, tags and items. Delete a video and its items in the same transaction.

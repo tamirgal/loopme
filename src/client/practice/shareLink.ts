@@ -92,15 +92,19 @@ export function unpackLibrary(bytes: Uint8Array) {
   return validateBackup({ format: 'LoopMe', version: 1, videos, items });
 }
 
-export async function libraryLink(backup: Backup, scope: 'library' | 'video' = 'library') {
-  const packed = packLibrary(backup);
-  if (packed.length > byteLimit) throw new Error(tooLarge);
+export async function encodeShareBytes(packed: Uint8Array, sizeMessage = tooLarge) {
+  if (packed.length > byteLimit) throw new Error(sizeMessage);
   const compressed = new Uint8Array(await new Response(new Blob([new Uint8Array(packed)]).stream()
     .pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
   const deflated = compressed.length < packed.length;
   const bytes = deflated ? compressed : packed;
-  if (bytes.length > linkLimit) throw new Error(tooLarge);
+  if (bytes.length > linkLimit) throw new Error(sizeMessage);
   const payload = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return { deflated, payload };
+}
+
+export async function libraryLink(backup: Backup, scope: 'library' | 'video' = 'library') {
+  const { deflated, payload } = await encodeShareBytes(packLibrary(backup));
   const base = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
     ? 'https://tamirgal.github.io/loopme/' : new URL('.', document.baseURI).href;
   // Version 1 had no scope. Single-video v1 links open the player; v2 explicitly shares a library.
@@ -113,8 +117,13 @@ export async function libraryLink(backup: Backup, scope: 'library' | 'video' = '
 
 export async function readLibraryLink(route: string) {
   if (route.length > linkLimit || !/^#[sz][12][A-Za-z0-9_-]+$/.test(route)) throw new Error('Invalid link');
-  const bytes = Uint8Array.from(atob(route.slice(3).replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-  if (route.startsWith('#s')) return unpackLibrary(bytes);
+  return unpackLibrary(await decodeShareBytes(route.slice(3), route.startsWith('#z')));
+}
+
+export async function decodeShareBytes(payload: string, deflated: boolean) {
+  if (payload.length > linkLimit) throw new Error('Invalid link');
+  const bytes = Uint8Array.from(atob(payload.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+  if (!deflated) return bytes;
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
@@ -125,5 +134,5 @@ export async function readLibraryLink(route: string) {
     if (size > byteLimit) { await reader.cancel(); throw new Error(tooLarge); }
     chunks.push(new Uint8Array(value));
   }
-  return unpackLibrary(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }

@@ -9,6 +9,8 @@ import { RoutinePlayer, type Step } from './RoutinePlayer';
 import type { LibraryEntry } from '../../shared/practiceLibrary';
 import { fmtTime } from '../../shared/practice';
 import { namespace } from '../../shared/deployment';
+import { ListShareControl } from './ListShareControl';
+import { readRoutineLink, saveSharedRoutine, snapshotEntries } from './routineShare';
 import './routines.css';
 
 type Editor = { kind: 'name' } | { kind: 'add' } | { kind: 'rule'; key?: string };
@@ -106,8 +108,12 @@ export function PracticeLists({ route }: { route: string }) {
   const [run, setRun] = useState<{ steps: Step[]; initial: number } | null>(null),
     [finished, setFinished] = useState(false);
   const busy = useRef(false);
-  const list = lists.find((l) => l.id === id),
-    byKey = new Map(library.map((loop) => [loop.key, loop]));
+  const shared = path.startsWith('#/assignment/');
+  const [saving, setSaving] = useState(false);
+  const [assignment, setAssignment] = useState<Routine>();
+  const list = shared ? assignment : lists.find((l) => l.id === id),
+    byKey = new Map([...library, ...snapshotEntries(list)].map((loop) => [loop.key, loop]));
+  const videoCount = new Set(list?.items.map(item => byKey.get(item.key)?.videoId).filter(Boolean)).size;
   const pending = addKey ? byKey.get(addKey) : undefined;
   const [engine] = useState(createLibraryEngine);
   const host = useRef<HTMLDivElement>(null);
@@ -118,15 +124,22 @@ export function PracticeLists({ route }: { route: string }) {
     return () => engine.destroy();
   }, [engine, readyList]);
 
-  const resumeKey = namespace + 'routine-position:' + id;
-  const [resume, setResume] = useState(() => localStorage.getItem(resumeKey));
+  const resumeKey = namespace + 'routine-position:' + (shared ? '' : id);
+  const [resume, setResume] = useState(() => shared ? null : localStorage.getItem(resumeKey));
   function remember(key: string | null) {
     setResume(key);
+    if (shared) return;
     if (key) localStorage.setItem(resumeKey, key);
     else localStorage.removeItem(resumeKey);
   }
   useEffect(() => {
     let active = true;
+    if (shared) {
+      readRoutineLink(route).then(value => { if (active) setAssignment(value); })
+        .catch(() => { if (active) setError('This practice link is incomplete or invalid. Ask for a fresh link.'); })
+        .finally(() => { if (active) setLoading(false); });
+      return () => { active = false; };
+    }
     Promise.all([readLists(), practiceApi.library()])
       .then(([rows, entries]) => {
         if (active) {
@@ -143,7 +156,7 @@ export function PracticeLists({ route }: { route: string }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [shared, route]);
   async function write(target: string, update: (r: Routine) => void, create?: string, open = false) {
     if (busy.current) return;
     busy.current = true;
@@ -182,6 +195,16 @@ export function PracticeLists({ route }: { route: string }) {
       setRun({ steps, initial });
     }
   }
+  async function saveCopy() {
+    if (!assignment || busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    try {
+      await saveSharedRoutine(assignment);
+      location.hash = '/lists/' + assignment.id;
+    } catch { setError('Could not save your list. Check that browser storage is available and try again.'); }
+    finally { busy.current = false; setSaving(false); }
+  }
   const openAdd = () => {
     setSearch('');
     setSelected([]);
@@ -197,7 +220,9 @@ export function PracticeLists({ route }: { route: string }) {
         <a href="#/library">Loop library</a>
       </header>
       <div className="routine-body">
-        <h1>{list?.name ?? (id ? 'Practice list' : pending ? 'Add to list' : 'My lists')}</h1>
+        <div className="routine-title"><h1>{list?.name ?? (id ? 'Practice list' : pending ? 'Add to list' : 'My lists')}</h1>
+          {list && !shared && !run && !!list.items.length && <ListShareControl list={list} entries={byKey} />}
+        </div>
         {error && <p role="alert">{error}</p>}
         {loading ? (
           <p>Loading lists…</p>
@@ -232,12 +257,13 @@ export function PracticeLists({ route }: { route: string }) {
             ))}
           </>
         ) : !list ? (
-          <p>This list is unavailable on this device.</p>
+          shared ? null : <p>This list is unavailable on this device.</p>
         ) : (
           <>
             <p className="routine-meta">
-              {list.items.length} {list.items.length === 1 ? 'loop' : 'loops'} · {ruleLabel(list.rule)} by
-              default
+              {list.items.length} {list.items.length === 1 ? 'loop' : 'loops'} · {shared
+                ? videoCount + (videoCount === 1 ? ' video' : ' videos')
+                : ruleLabel(list.rule) + ' by default'}
             </p>
             <div className={run ? 'routine-layout practicing' : 'routine-layout'}>
               <div className="routine-play-area">
@@ -270,7 +296,9 @@ export function PracticeLists({ route }: { route: string }) {
                           : '▶ Start practice'}
                     </button>
                     {resumeLoop && <button onClick={() => start()}>Start over</button>}
-                    <button onClick={openAdd}>＋ Add loops</button>
+                    {shared
+                      ? <button disabled={saving} onClick={() => void saveCopy()}>{saving ? 'Saving…' : 'Save to My lists'}</button>
+                      : <button onClick={openAdd}>＋ Add loops</button>}
                   </div>
                 )}
                 {finished && <p role="status">Routine complete.</p>}
@@ -278,7 +306,7 @@ export function PracticeLists({ route }: { route: string }) {
               <div className="routine-order">
                 <div className="routine-head">
                   <h2>Practice order</h2>
-                  {!run && !!list.items.length && (
+                  {!shared && !run && !!list.items.length && (
                     <button onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit order'}</button>
                   )}
                 </div>
@@ -337,7 +365,7 @@ export function PracticeLists({ route }: { route: string }) {
                               ×
                             </button>
                           </div>
-                        ) : run ? (
+                        ) : run || shared ? (
                           <small>{ruleLabel(item.rule ?? list.rule)}</small>
                         ) : (
                           <button
@@ -353,7 +381,7 @@ export function PracticeLists({ route }: { route: string }) {
                   })}
                 </ol>
               </div>
-              {!run && (
+              {!shared && !run && (
                 <div className="routine-head">
                   <h2>Default advance rule</h2>
                   <button className="routine-rule" onClick={() => setEditor({ kind: 'rule' })}>

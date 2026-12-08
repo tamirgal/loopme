@@ -179,3 +179,31 @@
 .pr .pr-session-share > a {
   color: var(--on-char-accent);
 }
+
+.routine-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.routine-share { position: relative; }
+.routine-share > button { display: inline-flex; gap: 8px; align-items: center; }
+.routine-share-options {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: calc(100% + 6px);
+  width: min(300px, 85vw);
+  padding: 16px;
+  border: 1px solid var(--panel-line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.routine-share-options p { margin: 0; }
+.routine-share-options .routine-actions { margin: 8px 0 0; }
+.routine-share-options a { display: inline-flex; align-items: center; min-height: 44px; }
+.routine-share-options input { width: 100%; }
+@media (max-width: 600px) {
+  .routine-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+}

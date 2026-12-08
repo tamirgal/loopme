@@ -30,6 +30,7 @@ export function PracticePage({ videoId, navigate, route }: { route?: string; vid
   // One metronome for the whole Practice area: it survives moving between landing/player/library (this component stays mounted)
   // and is stopped and released the moment the user leaves Practice (or closes the tab).
   useEffect(() => { const bye = () => metronome.dispose(); window.addEventListener('pagehide', bye); return () => { window.removeEventListener('pagehide', bye); bye(); }; }, []);
+  if (route?.startsWith('#/assignment/')) return <PracticeLists key={route} route={route}/>;
   if (route && /^#\/lists(?:[/?]|$)/.test(route)) return <PracticeLists key={route} route={route}/>;
   if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
   if (videoId === LIBRARY_ID) return <Library key={route} navigate={navigate} Player={PlayerView} />;   // `library` is not an 11-character video id, so it can never collide with one

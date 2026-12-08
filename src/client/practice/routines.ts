@@ -3,6 +3,7 @@ import { namespace } from '../../shared/deployment';
 
 export type Rule = { mode: 'once' | 'manual' } | { mode: 'passes' | 'minutes'; count: number };
 export interface RoutineItem {
+  source?: { videoId: string; videoTitle: string; startMs: number; endMs: number };
   key: string;
   name: string;
   rule?: Rule;
@@ -32,13 +33,13 @@ export async function readLists() {
   }
 }
 /** Always edit the latest list inside a single transaction, including when two tabs add loops. */
-export async function changeList(id: string, change: (list: Routine) => void, createName?: string) {
+export async function changeList(id: string, change: (list: Routine) => void, initial?: string | Routine) {
   const db = await connect();
   try {
     const tx = db.transaction('lists', 'readwrite');
     const list: Routine | null =
       (await tx.store.get(id)) ??
-      (createName ? { id, name: createName, rule: { mode: 'once' }, items: [] } : null);
+      (typeof initial === 'string' ? { id, name: initial, rule: { mode: 'once' }, items: [] } : initial ?? null);
     if (!list) throw new Error('This list is unavailable.');
     change(list);
     await tx.store.put(list);

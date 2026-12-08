@@ -430,3 +430,264 @@ describe('independent clients with shared mock Google Drive', () => {
     expect(migrated).toEqual(v);
   });
 });
+
+import {
+  appendLedger,
+  emptyHead,
+  rollover,
+  retireSlice,
+  type Ledger,
+  type BlobRef,
+  type Head,
+} from './generation';
+import { CHECKPOINT_INTERVAL, digestText, type CheckpointFile } from './checkpoint';
+import { syncLedger, previewRecovery, applyRecovery } from './engine';
+
+class FakeLedger implements Ledger {
+  head = emptyHead(account.id);
+  revision = 0;
+  blobs = new Map<string, string>();
+  loseSwap = false;
+  reserve = async () => crypto.randomUUID();
+  load = async () => ({ head: structuredClone(this.head), revision: String(this.revision) });
+  swap = async (revision: string, head: Head) => {
+    if (revision !== String(this.revision)) throw new Error('Precondition failed');
+    this.head = structuredClone(head);
+    this.revision++;
+    if (this.loseSwap) {
+      this.loseSwap = false;
+      throw new Error('Lost response');
+    }
+  };
+  put = async (text: string, id: string = crypto.randomUUID()) => {
+    if (!this.blobs.has(id)) this.blobs.set(id, text);
+    return { id, digest: await digestText(text) };
+  };
+  get = async (ref: BlobRef) => {
+    const s = this.blobs.get(ref.id);
+    if (!s) throw new Error('Missing blob');
+    return s;
+  };
+  trash = async (ref: BlobRef) => {
+    this.blobs.delete(ref.id);
+  };
+}
+describe('compacted Drive generations', () => {
+  it('fences an offline writer, retains its library, merges only approved data and collects verified history', async () => {
+    const legacy = new MockDrive(),
+      drive = new FakeLedger(),
+      a = await client(legacy),
+      b = await client(legacy);
+    const signal = new AbortController().signal;
+    const sync = (c: typeof a) => syncLedger(c.store, drive, c.session, signal);
+    await a.seed();
+    await sync(a);
+    await sync(b);
+    await b.edit((l) => {
+      l.items[0].notes = 'offline';
+      l.items.push({ ...l.items[0], id: 'extra', name: 'device only' });
+    });
+    await a.edit((l) => {
+      l.items[0].notes = 'laptop';
+    });
+    await sync(a);
+    const oldHead = await drive.load();
+    await rollover(drive, oldHead, (await a.store.state())!.registers, async () => {});
+    const revision = drive.revision;
+    await expect(sync(b)).rejects.toThrow('Review this device');
+    expect(drive.revision).toBe(revision);
+    expect((await b.read()).items).toHaveLength(2);
+    const review = await previewRecovery(b.store, drive, b.session);
+    const choices = { [JSON.stringify([videoId, 'verse'])]: 'both' as const };
+    await applyRecovery(b.store, drive, b.session, signal, review, choices, async () => {});
+    const restored = (await b.read()).items;
+    expect(restored.map((i) => i.notes).sort()).toEqual(['laptop', 'offline']);
+    expect(restored.some((i) => i.id === 'extra')).toBe(false);
+    const fresh = await client(legacy);
+    await sync(fresh);
+    expect((await fresh.read()).items.map((i) => i.notes).sort()).toEqual(['laptop', 'offline']);
+    await expect(drive.swap(oldHead.revision, oldHead.head)).rejects.toThrow('Precondition');
+    const initial = drive.blobs.size;
+    await retireSlice(drive, await drive.load(), async () => {});
+    expect(drive.blobs.size).toBe(initial);
+    drive.head.retired.forEach((r) => (r.after = 0));
+    await retireSlice(drive, await drive.load(), async () => {});
+    expect(drive.head.retired).toHaveLength(0);
+    expect(drive.blobs.size).toBe(drive.head.base.length + drive.head.tail.length);
+  });
+  it('restores from the second recovery copy and keeps newer local edits if the approved merge response is lost', async () => {
+    const legacy = new MockDrive(),
+      drive = new FakeLedger(),
+      a = await client(legacy);
+    const signal = new AbortController().signal,
+      sync = () => syncLedger(a.store, drive, a.session, signal);
+    await a.seed();
+    await sync();
+    await rollover(drive, await drive.load(), (await a.store.state())!.registers, async () => {});
+    drive.blobs.set(drive.head.base[0].id, 'invalid');
+    await expect(sync()).rejects.toThrow('Review this device');
+    await a.edit((l) => {
+      l.items[0].notes = 'original recovery';
+    });
+    const review = await previewRecovery(a.store, drive, a.session);
+    drive.loseSwap = true;
+    const key = JSON.stringify([videoId, 'verse']);
+    await expect(
+      applyRecovery(a.store, drive, a.session, signal, review, { [key]: 'device' }, async () => {}),
+    ).rejects.toThrow('Lost response');
+    await a.edit((l) => {
+      l.items[0].notes = 'added after approval';
+    });
+    await expect(
+      applyRecovery(a.store, drive, a.session, signal, review, {}, async () => {}),
+    ).rejects.toThrow('preserved');
+    expect(drive.head.tail).toHaveLength(1);
+    expect((await a.read()).items[0].notes).toBe('added after approval');
+    const replace = await previewRecovery(a.store, drive, a.session);
+    await applyRecovery(a.store, drive, a.session, signal, replace, {}, async () => {});
+    expect((await a.read()).items[0].notes).toBe('original recovery');
+  });
+  it('finishes a prepared rollover after interruption and rejects a racing writer using the prior revision', async () => {
+    const source = await client(new MockDrive()),
+      ledger = new FakeLedger(),
+      signal = new AbortController().signal;
+    await source.seed();
+    await syncLedger(source.store, ledger, source.session, signal);
+    const before = await ledger.load(),
+      registers = (await source.store.state())!.registers;
+    const writer: Batch = {
+      id: crypto.randomUUID(),
+      version: 1,
+      format: 'LoopMe Drive',
+      writes: [
+        { key: JSON.stringify([videoId, 'verse', 'notes']), value: 'concurrent', replaces: [] },
+      ],
+    };
+    const put = ledger.put;
+    let fail = true;
+    ledger.put = async (text, id) => {
+      const ref = await put(text, id);
+      if (fail) {
+        fail = false;
+        throw new Error('interrupted');
+      }
+      return ref;
+    };
+    await expect(rollover(ledger, before, registers, async () => {})).rejects.toThrow(
+      'interrupted',
+    );
+    const staged = await ledger.load();
+    expect(staged.head.preparing).toHaveLength(2);
+    await expect(appendLedger(ledger, before, [writer], async () => {})).rejects.toThrow(
+      'Precondition',
+    );
+    await expect(appendLedger(ledger, staged, [writer], async () => {})).rejects.toThrow(
+      'checkpoint',
+    );
+    await rollover(ledger, staged, registers, async () => {});
+    expect(ledger.head.base.map((f) => f.id)).toEqual(staged.head.preparing);
+    expect(ledger.head.generation).toBe(1);
+    expect(ledger.head.tail).toHaveLength(0);
+    const fresh = await client(new MockDrive());
+    await syncLedger(fresh.store, ledger, fresh.session, signal);
+    expect((await fresh.read()).items[0].notes).toBe('slow');
+  });
+  it('restores 10,000 successive note edits in one content download after automatic rollover', async () => {
+    const ledger = new FakeLedger(),
+      signal = new AbortController().signal;
+    const [author, offline, fresh] = await Promise.all(
+      [0, 1, 2].map(() => client(new MockDrive())),
+    );
+    await author.seed();
+    await syncLedger(author.store, ledger, author.session, signal);
+    await syncLedger(offline.store, ledger, offline.session, signal);
+    let parent = ledger.head.tail[0].batch,
+      bytes = 0;
+    for (let i = 1; i <= 10000; i++) {
+      const batch: Batch = {
+        id: crypto.randomUUID(),
+        format: 'LoopMe Drive',
+        version: 1,
+        writes: [
+          {
+            key: JSON.stringify([videoId, 'verse', 'notes']),
+            value: 'Edit ' + i,
+            replaces: [parent],
+          },
+        ],
+      };
+      const text = JSON.stringify(batch);
+      bytes += text.length;
+      const ref = await ledger.put(text);
+      ledger.head.tail.push({ batch: batch.id, ref });
+      parent = batch.id;
+    }
+    ledger.revision++;
+    await syncLedger(author.store, ledger, author.session, signal);
+    expect(ledger.head.generation).toBe(1);
+    expect(ledger.head.tail).toHaveLength(0);
+    const get = ledger.get;
+    let reads = 0;
+    ledger.get = async (ref) => {
+      reads++;
+      return get(ref);
+    };
+    await syncLedger(fresh.store, ledger, fresh.session, signal);
+    expect(reads).toBe(1);
+    expect((await fresh.read()).items[0].notes).toBe('Edit 10000');
+    expect(ledger.head.base.reduce((n, f) => n + ledger.blobs.get(f.id)!.length, 0)).toBeLessThan(
+      bytes / 10,
+    );
+    await expect(syncLedger(offline.store, ledger, offline.session, signal)).rejects.toThrow(
+      'Review this device',
+    );
+    expect((await offline.read()).items[0].notes).toBe('slow');
+  }, 30000);
+  it('bootstraps from a verified checkpoint with zero individual history downloads; corrupt checkpoints fall back to full replay', async () => {
+    const drive = new MockDrive();
+    const catalog: CheckpointFile[] = [],
+      bodies = new Map<string, string>();
+    const accelerated = Object.assign(drive, {
+      checkpoints: {
+        listCheckpoints: async () => catalog,
+        writeCheckpoint: async (id: string, text: string, digest: string, count: number) => {
+          bodies.set(id, text);
+          catalog.push({ id, digest, count, size: text.length });
+        },
+        readCheckpoint: async (id: string) => bodies.get(id)!,
+      },
+    });
+    const origin = await client(drive);
+    await origin.seed();
+    await origin.sync();
+    const key = JSON.stringify([videoId, 'verse', 'notes']);
+    let parent = [...drive.files.values()][0].id;
+    for (let i = 1; i < CHECKPOINT_INTERVAL; i++) {
+      const id = crypto.randomUUID();
+      await drive.create(crypto.randomUUID(), {
+        format: 'LoopMe Drive',
+        version: 1,
+        id,
+        writes: [{ key, value: 'Revision ' + i, replaces: [parent] }],
+      });
+      parent = id;
+    }
+    await origin.sync();
+    expect(catalog).toHaveLength(1);
+    const read = drive.read;
+    let reads = 0;
+    drive.read = async (id) => {
+      reads++;
+      return read(id);
+    };
+    const fresh = await client(accelerated);
+    await fresh.sync();
+    expect(reads).toBe(0);
+    expect((await fresh.read()).items[0].notes).toBe('Revision 255');
+    bodies.set(catalog[0].id, '{}');
+    const another = await client(drive);
+    await another.sync();
+    expect(reads).toBe(CHECKPOINT_INTERVAL);
+    expect((await another.read()).items[0].notes).toBe('Revision 255');
+  });
+});

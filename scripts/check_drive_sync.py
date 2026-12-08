@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -35,7 +36,7 @@ class Drive:
         url = urlsplit(req.url)
         query = parse_qs(url.query)
         headers = {"access-control-allow-origin": "*", "access-control-allow-headers": "*",
-                   "access-control-allow-methods": "GET,POST,OPTIONS"}
+                   "access-control-allow-methods": "GET,POST,PATCH,OPTIONS", "access-control-expose-headers":"ETag"}
         def respond(value, status=200):
             route.fulfill(status=status, headers=headers, content_type="application/json", body=json.dumps(value))
 
@@ -55,10 +56,30 @@ class Drive:
             return respond({"user": {"permissionId": "mock-musician", "emailAddress": "player@example.test"}})
         if url.path.endswith("/generateIds"):
             return respond({"ids": [str(uuid4())]})
-        if req.method == "GET" and query.get("alt") == ["media"]:
-            return respond(self.files[url.path.split("/")[-1]]["body"])
+        file = self.files.get(url.path.split("/")[-1])
+        if file is not None:
+            headers["etag"] = f'"{file["revision"]}"'
+            if req.method == "GET" and query.get("alt") == ["media"]:
+                return route.fulfill(status=200, headers=headers, content_type="application/json", body=file["raw"])
+            if req.method == "GET":
+                return respond(file["metadata"])
+            if req.method == "PATCH":
+                if "if-match" in req.headers and req.headers["if-match"] != headers["etag"]:
+                    return respond({}, 412)
+                meta = file["metadata"]
+                if "upload" in url.path:
+                    payload = req.post_data_buffer
+                    file.update(raw=payload, body=json.loads(payload))
+                    meta.update(size=str(len(payload)), md5Checksum=hashlib.md5(payload).hexdigest())
+                else:
+                    patch = req.post_data_json
+                    meta["appProperties"].update(patch.pop("appProperties", {}))
+                    meta.update(patch)
+                file["revision"] += 1
+                self.changes.append({"fileId": meta["id"], "file": json.loads(json.dumps(meta))})
+                return respond(meta)
         if req.method == "GET" and url.path.endswith("/files"):
-            kind = "edits" if "value='edits'" in query["q"][0] else "folder"
+            kind = re.search(r"key='kind' and value='([^']+)'",query["q"][0]).group(1)
             return respond({"files": [f["metadata"] for f in self.files.values()
                                       if f["metadata"]["appProperties"]["kind"] == kind]})
         if req.method == "POST" and "upload" in url.path:
@@ -68,15 +89,16 @@ class Drive:
             payload = content.get_payload(decode=True)
             if meta["id"] in self.files:
                 return respond({}, 409)
-            meta.update(size=str(len(payload)), md5Checksum=hashlib.md5(payload).hexdigest())
-            self.files[meta["id"]] = {"metadata": meta, "body": json.loads(payload)}
+            meta.update(size=str(len(payload)), md5Checksum=hashlib.md5(payload).hexdigest(), ownedByMe=True)
+            self.files[meta["id"]] = {"metadata": meta, "body": json.loads(payload), "raw":payload, "revision":1}
             self.changes.append({"fileId": meta["id"], "file": {**meta, "ownedByMe": True}})
             self.uploads += 1
             return respond(meta)
         if req.method == "POST" and url.path.endswith("/files"):
             meta = req.post_data_json
             meta["id"] = str(uuid4())
-            self.files[meta["id"]] = {"metadata": meta}
+            meta["ownedByMe"] = True
+            self.files[meta["id"]] = {"metadata": meta, "revision":1}
             return respond(meta)
         raise AssertionError((req.method, req.url))
 
@@ -101,11 +123,14 @@ def connect(page, reconnect=False, conflict=False):
     if not reconnect:
         page.get_by_role("button", name="Connect library").click()
     status = "Review edits" if conflict else "Synced with Google Drive"
-    expect(page.get_by_role("dialog").get_by_text(status, exact=True)).to_be_visible()
+    try:
+        expect(page.get_by_role("dialog").get_by_text(status, exact=True)).to_be_visible()
+    except AssertionError:
+        raise AssertionError(page.locator("body").inner_text()[:1800])
     close_settings(page)
 
 
-def run(browser, url):
+def run(browser, url, trial=False):
     mock = Drive()
     contexts = []
     errors = []
@@ -147,6 +172,48 @@ def run(browser, url):
         assert mock.uploads == 1
         phone = client(390)
         connect(phone)
+        if trial:
+            # The first client seeded a v1 library. The second migrates its verified
+            # contents. The first must explicitly approve rejoining the new format.
+            root = next(f for f in mock.files.values() if f["metadata"]["appProperties"]["kind"]=="edits" and "legacy" in f["body"])
+            assert len(root["body"]["legacy"]) == 1
+            phone.goto(url+"#/library")
+            expect(phone.locator("[data-row]")).to_have_count(1)
+            settings(laptop)
+            laptop.get_by_role("button",name="Sync now").click()
+            laptop.get_by_role("button",name="Review local changes", exact=True).last.click()
+            laptop.get_by_role("button",name="Use Drive library on this device").click()
+            laptop.get_by_role("button",name="Replace this device",exact=True).click()
+            expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
+            expect(laptop.locator("[data-row]")).to_have_count(1)
+            laptop.goto(url+"#/video/bbbbbbbbbbb?sim=1")
+            laptop.get_by_test_id("save-loop").click()
+            laptop.wait_for_function("document.querySelector('.drive-indicator')?.textContent==='Synced'")
+            expect(phone.locator("[data-row]")).to_have_count(2,timeout=35000)
+            assert len(root["body"]["tail"]) >= 2
+            phone_ctx = phone.context
+            phone.close()
+            laptop.goto(url+"#/video/ccccccccccc?sim=1")
+            laptop.get_by_test_id("save-loop").click()
+            for _ in range(3):
+                settings(laptop)
+                laptop.get_by_role("button",name="Sync now").click()
+                expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
+                if root["body"]["generation"] == 1:
+                    break
+                laptop.wait_for_timeout(250)
+            assert root["body"]["generation"] == 1 and len(root["body"]["base"]) == 2
+            assert root["body"]["tail"] == []
+            phone = phone_ctx.new_page()
+            phone.goto(url+"#/library")
+            settings(phone)
+            phone.get_by_role("button",name="Reconnect Google Drive").click()
+            phone.get_by_role("button",name="Review local changes").click()
+            expect(phone.get_by_role("heading",name="Review this device before syncing")).to_be_visible()
+            phone.get_by_role("link",name="Stay paused").click()
+            expect(phone.locator("[data-row]")).to_have_count(2)
+            assert not errors, errors
+            return
         phone.goto(url+"#/library")
         expect(phone.locator("[data-row]")).to_have_count(1)
         settings(phone)
@@ -234,13 +301,15 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         dest = Path(tmp)/"loopme"
         subprocess.run(["npm","run","build","--","--outDir",str(dest)], cwd=ROOT, check=True,
-                       env={**os.environ,"VITE_GOOGLE_CLIENT_ID":"mock.apps.googleusercontent.com"})
+                       env={**os.environ,"VITE_GOOGLE_CLIENT_ID":"mock.apps.googleusercontent.com","VITE_DRIVE_COMPACTION_TRIAL":"true","VITE_DRIVE_COMPACTION_INTERVAL":"3"})
+        (Path(tmp)/"drive-compact-trial").symlink_to(dest,target_is_directory=True)
         with ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=tmp)) as server:
             threading.Thread(target=server.serve_forever,daemon=True).start()
             browser = p.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
                 run(browser,f"http://127.0.0.1:{server.server_port}/loopme/")
-                print("Passed two isolated browser clients, Google API mock, reconnect, disconnect and reload.")
+                run(browser,f"http://127.0.0.1:{server.server_port}/drive-compact-trial/",trial=True)
+                print("Passed legacy and compact sync with two isolated browser clients, Google API mock, reconnect, disconnect and reload.")
             finally:
                 browser.close()
                 server.shutdown()

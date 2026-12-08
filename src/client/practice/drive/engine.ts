@@ -1,4 +1,22 @@
-import type { Backup, driveStore } from '../api';
+import {
+  CHECKPOINT_INTERVAL,
+  MAX_CHECKPOINT_BYTES,
+  createCheckpoint,
+  decodeCheckpoint,
+  digestText,
+  type CheckpointStorage,
+} from './checkpoint';
+import {
+  checkedRead,
+  readBase,
+  rollover,
+  retireSlice,
+  appendLedger,
+  type Ledger,
+  type Published,
+} from './generation';
+import { planRecovery, recoveryFingerprint, type RecoveryChoice } from './recovery';
+import { validateBackup, type Backup, type driveStore } from '../api';
 import {
   applyBatch,
   makeBatch,
@@ -25,6 +43,12 @@ export interface RemoteFile {
   size: number;
 }
 export interface Transport {
+  checkpoints?: CheckpointStorage;
+  openLedger?(
+    files: RemoteFile[],
+    account: string,
+    known?: SyncState['known'],
+  ): Promise<Ledger | undefined>;
   list(): Promise<RemoteFile[]>;
   read(id: string): Promise<Batch>;
   reserve(): Promise<string>;
@@ -35,6 +59,17 @@ export interface SyncState {
   enabled: boolean;
   session: string;
   lastSync: number | null;
+  compact?: { library: string; generation: number; revision: string };
+  recovery?: { library: string; generation: number };
+  recoveryImport?: {
+    id: string;
+    source: string;
+    library: Backup;
+    revision: string;
+    generation: number;
+    file: string;
+    batch: Batch | null;
+  };
   registers: Registers;
   baseline: [string, Value][];
   known: Record<string, { checksum: string; batch: string }>;
@@ -110,7 +145,7 @@ interface Download {
 }
 
 // Drive can return changes in any order. Replay ancestors before descendants in linear time.
-function replayOrder(downloads: Download[], applied: Set<string>): Download[] {
+export function replayOrder(downloads: Download[], applied: Set<string>): Download[] {
   const waiting = new Map<string, Download[]>(),
     count = new Map<Download, number>();
   const ready: Download[] = [];
@@ -154,6 +189,10 @@ export async function runSync(
   };
   const initial = await guard();
   const files = await drive.list();
+  const ledger = await drive.openLedger?.(files, initial.account.id, initial.known);
+  if (ledger) return syncLedger(store, ledger, session, signal, beforeApply, onApplied);
+  if (initial.compact || initial.recovery)
+    throw new Error('The compact Drive library is missing. Your local library is retained.');
   const listed = new Map(files.map((f) => [f.id, f]));
   for (const [id, known] of Object.entries(initial.known)) {
     if (listed.get(id)?.checksum !== known.checksum)
@@ -164,9 +203,31 @@ export async function runSync(
   let historyBytes = files.reduce((bytes, f) => bytes + f.size, 0);
   if (historyBytes > MAX_HISTORY_BYTES)
     throw new Error('Drive sync history exceeds the 128 MiB limit. Local edits are retained.');
+  // Only seed a fresh remote baseline. Returning clients still retain their own
+  // causal context, particularly unsent edits created against an older view.
+  let seed: Awaited<ReturnType<typeof decodeCheckpoint>> | undefined;
+  const cold = !Object.keys(initial.known).length && !initial.pending.length;
+  if (drive.checkpoints && cold && files.length >= CHECKPOINT_INTERVAL) {
+    const candidates = (await drive.checkpoints.listCheckpoints())
+      .filter((f) => f.size <= MAX_CHECKPOINT_BYTES)
+      .sort((a, b) => b.count - a.count);
+    for (const file of candidates.slice(0, 2)) {
+      try {
+        seed = await decodeCheckpoint(
+          await drive.checkpoints.readCheckpoint(file.id),
+          file.digest,
+          initial.account.id,
+          listed,
+        );
+        break;
+      } catch {
+        signal.throwIfAborted();
+      } // All originals remain authoritative.
+    }
+  }
   const incoming: { file: RemoteFile; batch: Batch }[] = [];
   for (const file of files) {
-    if (initial.known[file.id]) continue;
+    if (initial.known[file.id] || seed?.known[file.id]) continue;
     if (file.size > MAX_BYTES) throw new Error('Drive change file exceeds the supported size.');
     signal.throwIfAborted();
     incoming.push({ file, batch: validateBatch(await drive.read(file.id)) });
@@ -178,6 +239,13 @@ export async function runSync(
     signal.throwIfAborted();
     const s = check(old, session),
       view = capture(s, local);
+    if (seed) {
+      if (Object.keys(s.known).length) throw new Error('Drive changed in another tab. Retry.');
+      s.known = seed.known;
+      s.registers = seed.registers;
+      // capture() above represents local edits against the old view.
+      for (const p of s.pending) applyBatch(s.registers, p.batch);
+    }
     const applied = new Set([
       ...Object.values(s.known).map((f) => f.batch),
       ...s.pending.map((p) => p.batch.id),
@@ -240,7 +308,316 @@ export async function runSync(
     state.lastSync = Date.now();
     return { state, result: null };
   });
+  if (drive.checkpoints) {
+    const state = await guard();
+    const count = Object.keys(state.known).length;
+    if (!state.pending.length && count >= CHECKPOINT_INTERVAL) {
+      const previous = await drive.checkpoints.listCheckpoints();
+      if (previous.length < 2 && !previous.some((f) => f.count > count - CHECKPOINT_INTERVAL)) {
+        // Reconstruct solely from the confirmed remote cut, independently of
+        // the local registers. In particular, a queued edit can never leak in.
+        const cut = await drive.list();
+        if (cut.length === count && cut.every((f) => state.known[f.id]?.checksum === f.checksum)) {
+          const downloads: Download[] = [];
+          for (const file of cut) {
+            signal.throwIfAborted();
+            const batch = validateBatch(await drive.read(file.id));
+            if (state.known[file.id].batch !== batch.id)
+              throw new Error('Drive edit identity changed.');
+            downloads.push({ file, batch });
+          }
+          const registers: Registers = {};
+          const seen = new Set<string>();
+          for (const { batch } of replayOrder(downloads, new Set())) {
+            if (!seen.has(batch.id)) applyBatch(registers, batch);
+            seen.add(batch.id);
+          }
+          const text = JSON.stringify(createCheckpoint(state.account.id, state.known, registers));
+          if (new Blob([text]).size <= MAX_CHECKPOINT_BYTES) {
+            const digest = await digestText(text);
+            const id = await drive.reserve();
+            await guard();
+            await drive.checkpoints.writeCheckpoint(id, text, digest, count);
+            await decodeCheckpoint(
+              await drive.checkpoints.readCheckpoint(id),
+              digest,
+              state.account.id,
+              new Map(cut.map((f) => [f.id, f])),
+            );
+          }
+        }
+      }
+    }
+  }
   return changed;
+}
+
+function emptyLibrary(): Backup {
+  return { format: 'LoopMe', version: 1, videos: [], items: [] };
+}
+async function readConfirmed(ledger: Ledger, p: Published) {
+  const registers = await readBase(ledger, p.head);
+  const seen = new Set(Object.values(registers).flatMap((c) => Object.keys(c)));
+  for (const entry of p.head.tail) {
+    const batch = validateBatch(JSON.parse(await checkedRead(ledger, entry.ref)));
+    if (batch.id !== entry.batch || seen.has(batch.id))
+      throw new Error('Invalid Drive generation tail.');
+    for (const w of batch.writes)
+      for (const parent of w.replaces)
+        if (!seen.has(parent)) throw new Error('Incomplete Drive generation.');
+    applyBatch(registers, batch);
+    seen.add(batch.id);
+  }
+  return registers;
+}
+export async function syncLedger(
+  store: Store,
+  ledger: Ledger,
+  session: string,
+  signal: AbortSignal,
+  beforeApply?: () => Promise<void>,
+  onApplied?: () => void,
+) {
+  const guard = async () => {
+    signal.throwIfAborted();
+    return check(await store.state(), session);
+  };
+  const initial = await guard(),
+    p = await ledger.load(),
+    h = p.head;
+  if (
+    h.account !== initial.account.id ||
+    (initial.compact && h.library !== initial.compact.library)
+  )
+    throw new Error('Drive library identity changed.');
+  if (initial.compact && h.generation < initial.compact.generation)
+    throw new Error('Drive generation moved backwards.');
+  if (
+    initial.recovery ||
+    (initial.compact && initial.compact.generation !== h.generation) ||
+    (!initial.compact && (Object.keys(initial.known).length || initial.pending.length))
+  ) {
+    await readConfirmed(ledger, p);
+    await store.update((old) => {
+      const s = check(old, session);
+      s.recovery = { library: h.library, generation: h.generation };
+      return { state: s, result: null };
+    });
+    throw new Error('Drive history was compacted. Review this device before syncing.');
+  }
+  const confirmed =
+    initial.compact?.revision === p.revision && !initial.pending.length
+      ? initial.registers
+      : await readConfirmed(ledger, p);
+  await beforeApply?.();
+  const pending = await store.update((old, local) => {
+    signal.throwIfAborted();
+    const s = check(old, session);
+    if (s.recovery || s.compact?.revision !== initial.compact?.revision)
+      throw new Error('Drive changed in another tab. Retry.');
+    const view = capture(s, local);
+    // Acknowledged batch bytes were verified on upload. A retry must also
+    // agree with the exact digest before removing an item from the outbox.
+    s.registers = structuredClone(confirmed);
+    for (const item of s.pending)
+      if (!h.tail.some((e) => e.batch === item.batch.id)) applyBatch(s.registers, item.batch);
+    const library = publishView(s, local, view);
+    s.compact = { library: h.library, generation: h.generation, revision: p.revision };
+    return { state: s, library, result: { entries: s.pending, changed: !!library } };
+  });
+  if (pending.changed) onApplied?.();
+  if (h.preparing && pending.entries.length) {
+    await rollover(ledger, p, confirmed, guard);
+    throw new Error('Drive advanced. Retry to review your saved edits.');
+  }
+  if (pending.entries.length) {
+    const reserved = new Map<string, string>();
+    for (const entry of pending.entries) {
+      const candidate = entry.file ?? (await ledger.reserve());
+      const saved = await store.update((old) => {
+        const s = check(old, session),
+          item = s.pending.find((e) => e.batch.id === entry.batch.id);
+        if (!item) throw new Error('Drive queue changed. Retry.');
+        item.file ??= candidate;
+        return { state: s, result: item.file };
+      });
+      reserved.set(entry.batch.id, saved);
+    }
+    await appendLedger(
+      ledger,
+      p,
+      pending.entries.map((e) => e.batch),
+      guard,
+      reserved,
+    );
+    const actual = await ledger.load();
+    if (actual.head.generation !== h.generation) throw new Error('Drive advanced. Retry.');
+    for (const { batch } of pending.entries) {
+      const entry = actual.head.tail.find((e) => e.batch === batch.id);
+      if (!entry || !same(JSON.parse(await checkedRead(ledger, entry.ref)), batch))
+        throw new Error('Drive did not confirm the queued edit.');
+    }
+    const ids = new Set(pending.entries.map((e) => e.batch.id));
+    await store.update((old) => {
+      const s = check(old, session);
+      s.pending = s.pending.filter((e) => !ids.has(e.batch.id));
+      s.lastSync = Date.now();
+      return { state: s, result: null };
+    });
+  } else if (h.preparing || (h.tail.length >= (ledger.rolloverInterval??CHECKPOINT_INTERVAL) && !initial.recoveryImport)) {
+    await rollover(ledger, p, confirmed, guard);
+    // Adopt through the same recovery gate if any local edits raced rollover.
+    const next = await ledger.load();
+    if (next.head.generation === h.generation + 1 && !next.head.tail.length) {
+      const base = await readBase(ledger, next.head);
+      await beforeApply?.();
+      await store.update((old, local) => {
+        const s = check(old, session),
+          view = capture(s, local);
+        if (s.pending.length || s.compact?.revision !== p.revision)
+          return { state: s, result: null };
+        s.registers = base;
+        const library = publishView(s, local, view);
+        s.compact = {
+          library: h.library,
+          generation: next.head.generation,
+          revision: next.revision,
+        };
+        s.lastSync = Date.now();
+        return { state: s, library, result: null };
+      });
+    }
+    onApplied?.();
+  } else {
+    await retireSlice(ledger, p, guard);
+    await store.update((old) => {
+      const s = check(old, session);
+      s.lastSync = Date.now();
+      return { state: s, result: null };
+    });
+  }
+  return pending.changed;
+}
+export async function previewRecovery(store: Store, ledger: Ledger, session: string) {
+  const p = await ledger.load(),
+    registers = await readConfirmed(ledger, p);
+  return store.update((old, local) => {
+    const s = check(old, session);
+    if (!s.recovery || s.recovery.library !== p.head.library || s.account.id !== p.head.account)
+      throw new Error('Drive recovery account changed.');
+    const remote = renderLibrary(registers, emptyLibrary(), new Map());
+    const locked = remote.conflicts.map((c) => {
+      const [v, i] = pathOf(c.key);
+      return JSON.stringify([v, i ?? '']);
+    });
+    return {
+      state: s,
+      result: {
+        revision: p.revision,
+        device: local,
+        remote: remote.backup,
+        locked,
+        source: recoveryFingerprint(local),
+      },
+    };
+  });
+}
+export type RecoveryPreview = Awaited<ReturnType<typeof previewRecovery>>;
+export async function applyRecovery(
+  store: Store,
+  ledger: Ledger,
+  session: string,
+  signal: AbortSignal,
+  preview: RecoveryPreview,
+  choices: Record<string, RecoveryChoice>,
+  flush: () => Promise<void>,
+) {
+  const guard = async () => {
+    signal.throwIfAborted();
+    return check(await store.state(), session);
+  };
+  const state = await guard(),
+    p = await ledger.load();
+  if (
+    !state.recovery ||
+    p.head.library !== state.recovery.library ||
+    p.head.account !== state.account.id
+  )
+    throw new Error('Drive recovery identity changed.');
+  await flush();
+  const registers = await readConfirmed(ledger, p);
+  const file = state.recoveryImport?.file ?? (await ledger.reserve());
+  const journal = await store.update((old, local) => {
+    const s = check(old, session);
+    if (s.recoveryImport) return { state: s, result: s.recoveryImport };
+    if (preview.revision !== p.revision || recoveryFingerprint(local) !== preview.source)
+      throw new Error('The library changed. Refresh the review before applying.');
+    const { library } = planRecovery(local, preview.remote, new Set(preview.locked), choices);
+    const batch = makeBatch(project(preview.remote), project(validateBackup(library)), registers);
+    s.recoveryImport = {
+      id: crypto.randomUUID(),
+      source: preview.source,
+      revision: p.revision,
+      generation: p.head.generation,
+      file,
+      library: local,
+      batch,
+    };
+    return { state: s, result: s.recoveryImport };
+  });
+  const batch = journal.batch;
+  if (batch && !p.head.tail.some((e) => e.batch === batch.id)) {
+    if (p.revision !== journal.revision) {
+      // Fresh approval is required even if an earlier import was absorbed by rollover.
+      await store.update((old) => {
+        const s = check(old, session);
+        delete s.recoveryImport;
+        return { state: s, result: null };
+      });
+      throw new Error('Drive changed. Refresh the review before applying.');
+    }
+    await appendLedger(ledger, p, [batch], guard, new Map([[batch.id, journal.file]]));
+  }
+  const final = await ledger.load();
+  if (batch) {
+    const entry = final.head.tail.find((e) => e.batch === batch.id);
+    if (!entry || !same(JSON.parse(await checkedRead(ledger, entry.ref)), batch))
+      throw new Error('Import confirmation unavailable. Your local recovery copy is retained.');
+  } else if (final.revision !== journal.revision) {
+    await store.update((old) => {
+      const s = check(old, session);
+      delete s.recoveryImport;
+      return { state: s, result: null };
+    });
+    throw new Error('Drive changed. Refresh the review before replacing this device.');
+  }
+  const latest = await readConfirmed(ledger, final);
+  await flush();
+  await guard();
+  const adopted = await store.update((old, local) => {
+    const s = check(old, session);
+    if (recoveryFingerprint(local) !== journal.source) {
+      delete s.recoveryImport;
+      return { state: s, result: false };
+    }
+    s.registers = latest;
+    s.pending = [];
+    s.known = {};
+    s.compact = {
+      library: final.head.library,
+      generation: final.head.generation,
+      revision: final.revision,
+    };
+    const library = publishView(s, local, project(local));
+    delete s.recovery;
+    delete s.recoveryImport;
+    s.lastSync = Date.now();
+    return { state: s, library, result: true };
+  });
+  if (!adopted)
+    throw new Error(
+      'This device changed during recovery. Your changes were preserved. Review again.',
+    );
 }
 
 export async function resolve(

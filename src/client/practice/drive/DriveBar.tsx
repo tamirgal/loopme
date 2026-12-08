@@ -1,3 +1,6 @@
+import { RecoveryReview } from './RecoveryReview';
+import { applyRecovery, previewRecovery, type RecoveryPreview } from './engine';
+import { type RecoveryChoice } from './recovery';
 import { ConflictReview } from './ConflictReview';
 import { CloudMark, DriveContext } from './DriveControl';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -23,7 +26,17 @@ interface Session {
   expires: number;
 }
 
-export function DriveBar({ children, reviewing }: { children: ReactNode; reviewing: boolean }) {
+export function DriveBar({
+  children,
+  reviewing,
+  recovering,
+}: {
+  children: ReactNode;
+  reviewing: boolean;
+  recovering: boolean;
+}) {
+  const [loadedRecovery, setLoadedRecovery] = useState<RecoveryPreview>();
+  const [editorLease, setEditorLease] = useState(false);
   const panel = useRef<HTMLDialogElement>(null);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const approval = useRef<((ok: boolean) => void) | null>(null);
@@ -62,6 +75,78 @@ export function DriveBar({ children, reviewing }: { children: ReactNode; reviewi
       setPending(records.size);
     }
   }, []);
+  // Keep recovery commits exclusive with practice tabs that may have buffered editors.
+  const needsLease = !!clientId;
+  useLayoutEffect(() => {
+    if (recovering || !needsLease || !navigator.locks) return;
+    const controller = new AbortController();
+    let release: () => void = () => {};
+    const hold = new Promise<void>((done) => {
+      release = done;
+    });
+    void navigator.locks
+      .request(tabKey + ':editor', { mode: 'shared', signal: controller.signal }, async () => {
+        if (controller.signal.aborted) return;
+        setEditorLease(true);
+        await hold;
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+      release();
+      setEditorLease(false);
+    };
+  }, [recovering, needsLease]);
+  async function flushEditors() {
+    const pending: Promise<unknown>[] = [];
+    window.dispatchEvent(new CustomEvent('loopme-drive-flush', { detail: pending }));
+    await Promise.all(pending);
+  }
+  async function recoveryLedger() {
+    const current = session.current;
+    if (!current) throw new Error('Reconnect Google Drive to review this device.');
+    const s = await store.state();
+    if (!s?.enabled || !s.recovery) throw new Error('No pending Drive recovery.');
+    const ledger = await current.drive.openLedger(await current.drive.list(), s.account.id);
+    if (!ledger) throw new Error('Drive generation is unavailable.');
+    return { current, ledger };
+  }
+  async function loadReview() {
+    const { current, ledger } = await recoveryLedger();
+    setLoadedRecovery(await previewRecovery(store, ledger, current.id));
+    await refresh();
+    setMessage('');
+  }
+  async function finishReview(choices: Record<string, RecoveryChoice>) {
+    if (!loadedRecovery) return;
+    if (!navigator.locks)
+      throw new Error('Open LoopMe in a browser supporting exclusive recovery.');
+    await navigator.locks.request(tabKey + ':editor', { ifAvailable: true }, async (lock) => {
+      if (!lock) throw new Error('Close the other LoopMe tabs on this device and retry.');
+      await navigator.locks.request(tabKey, async () => {
+        const { current, ledger } = await recoveryLedger();
+        try {
+          await applyRecovery(
+            store,
+            ledger,
+            current.id,
+            current.controller.signal,
+            loadedRecovery,
+            choices,
+            flushEditors,
+          );
+        } finally {
+          await refresh();
+        }
+      });
+    });
+    setLoadedRecovery(undefined);
+    setMessage('');
+    paused.current = false;
+    notify('applied');
+    await refresh();
+    location.hash = '/library';
+  }
   const stop = () => {
     approval.current?.(false);
     approval.current = null;
@@ -78,6 +163,7 @@ export function DriveBar({ children, reviewing }: { children: ReactNode; reviewi
       setMessage('Reconnect Google Drive.');
       return;
     }
+    if ((await store.state())?.recovery) return;
     if (!navigator.onLine || document.hidden || paused.current || Date.now() < retryAt.current)
       return;
     running.current = true;
@@ -265,15 +351,17 @@ export function DriveBar({ children, reviewing }: { children: ReactNode; reviewi
     ? 'Sync off'
     : !online
       ? 'Offline'
-      : !active || message
-        ? 'Sync paused'
-        : conflicts
-          ? 'Review edits'
-          : pending
-            ? 'Saving'
-            : state.lastSync
-              ? 'Synced'
-              : 'Connecting';
+      : state?.recovery
+        ? 'Review this device'
+        : !active || message
+          ? 'Sync paused'
+          : conflicts
+            ? 'Review edits'
+            : pending
+              ? 'Saving'
+              : state.lastSync
+                ? 'Synced'
+                : 'Connecting';
   useLayoutEffect(() => {
     const dropdown = panel.current;
     if (!anchor || !dropdown) return;
@@ -350,14 +438,26 @@ export function DriveBar({ children, reviewing }: { children: ReactNode; reviewi
           ? {
               linked: !!state || !!message,
               label,
-              attention: !!state && (label === 'Sync paused' || label === 'Offline' || !!conflicts),
+              attention:
+                !!state &&
+                (label === 'Sync paused' || label === 'Offline' || !!state.recovery || !!conflicts),
               anchor,
               open,
             }
           : null
       }
     >
-      {reviewing ? (
+      {recovering ? (
+        <RecoveryReview
+          key={loadedRecovery?.revision}
+          preview={loadedRecovery}
+          account={state?.account.email ?? ''}
+          error={message}
+          journal={!!state?.recoveryImport}
+          apply={finishReview}
+          reload={loadReview}
+        />
+      ) : reviewing ? (
         <ConflictReview
           conflicts={state?.conflicts ?? []}
           active={!!active}
@@ -365,8 +465,10 @@ export function DriveBar({ children, reviewing }: { children: ReactNode; reviewi
           returnTo={returnTo.current}
           apply={applyChoice}
         />
-      ) : (
+      ) : !needsLease || editorLease || !navigator.locks ? (
         children
+      ) : (
+        <p role="status">Opening library…</p>
       )}
       <dialog
         ref={panel}
@@ -474,7 +576,22 @@ export function DriveBar({ children, reviewing }: { children: ReactNode; reviewi
                       : 'Connect Google Drive'}
               </button>
             )}
-            {active && (
+            {active && state?.recovery && (
+              <button
+                className="drive-primary"
+                onClick={() =>
+                  handle(async () => {
+                    await flushEditors();
+                    await loadReview();
+                    panel.current?.close();
+                    location.hash = '/sync/recover';
+                  })
+                }
+              >
+                Review local changes
+              </button>
+            )}
+            {active && !state?.recovery && (
               <button
                 disabled={busy}
                 onClick={() => {

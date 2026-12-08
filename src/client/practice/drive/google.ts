@@ -1,6 +1,15 @@
+import { emptyHead, parseHead, type Head, type Ledger, type BlobRef } from './generation';
+import { digestText } from './checkpoint';
+import { MAX_CHECKPOINT_BYTES, type CheckpointStorage } from './checkpoint';
 import { namespace } from '../../../shared/deployment';
 import { MAX_BYTES, validateBatch, type Batch } from './model';
-import type { Account, RemoteFile, Transport } from './engine';
+import {
+  replayOrder,
+  type Account,
+  type RemoteFile,
+  type Transport,
+  type SyncState,
+} from './engine';
 
 const ROOT = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -23,7 +32,8 @@ interface GoogleAuth {
   }): { requestAccessToken(options: { prompt: string }): void };
 }
 function oauth() {
-  return (window as Window & { google?: { accounts: { oauth2: GoogleAuth } } }).google?.accounts.oauth2;
+  return (window as Window & { google?: { accounts: { oauth2: GoogleAuth } } }).google?.accounts
+    .oauth2;
 }
 let loading: Promise<void> | undefined;
 export function loadGoogle() {
@@ -87,10 +97,253 @@ interface Entry {
   size?: string;
   trashed?: boolean;
   mimeType: string;
-  appProperties?: { loopme?: string; kind?: string };
+  appProperties?: {
+    loopme?: string;
+    kind?: string;
+    digest?: string;
+    count?: string;
+    protocol?: string;
+    compactHead?: string;
+  };
   ownedByMe?: boolean;
 }
 export class GoogleDrive implements Transport {
+  readonly checkpoints: CheckpointStorage = {
+    listCheckpoints: async () =>
+      (await this.entries('checkpoint'))
+        .map((f) => ({
+          id: f.id,
+          digest: f.appProperties?.digest ?? '',
+          count: Number(f.appProperties?.count),
+          size: Number(f.size),
+        }))
+        .filter((f) => Number.isSafeInteger(f.count) && f.count > 0),
+    readCheckpoint: (id) => this.readText(id, MAX_CHECKPOINT_BYTES),
+    writeCheckpoint: (id, text, digest, count) =>
+      this.upload(id, 'Library checkpoint.json', 'checkpoint', text, {
+        digest,
+        count: String(count),
+      }),
+  };
+
+  private probePassed = false;
+  async openLedger(
+    files: RemoteFile[],
+    account: string,
+    known: SyncState['known'] = {},
+  ): Promise<Ledger | undefined> {
+    const roots = [...this.cache.values()].filter(
+      (f) => f.appProperties?.protocol === 'compact-v1',
+    );
+    if (roots.length > 1) throw new Error('Multiple Drive generation files found. Sync is paused.');
+    const trial =
+      import.meta.env.VITE_DRIVE_COMPACTION_TRIAL === 'true' &&
+      namespace.endsWith('/drive-compact-trial/');
+    if (!roots.length && !trial) return undefined;
+    let target: string | undefined = roots[0]?.id;
+    if (!target) {
+      const folders = await this.entries('folder');
+      if (!folders.length) return undefined;
+      if (folders.length !== 1)
+        throw new Error('Compact trial needs one LoopMe folder. Existing edits are retained.');
+      const folder = await this.metadata(folders[0].id);
+      target = folder.file.appProperties?.compactHead;
+      if (!target) {
+        const listed = new Map(files.map((f) => [f.id, f.checksum]));
+        if (Object.entries(known).some(([id, k]) => listed.get(id) !== k.checksum))
+          throw new Error('Restore missing or changed Drive history before migrating.');
+        await this.verifyConditions();
+        if (files.reduce((size, file) => size + file.size, 0) > 128 * 1024 * 1024)
+          throw new Error('Library exceeds the migration limit.');
+        const head = emptyHead(account);
+        const entries = [];
+        const refs = new Map<string, BlobRef>();
+        for (const file of files) {
+          const text = await this.readText(file.id, MAX_BYTES),
+            batch = validateBatch(JSON.parse(text));
+          entries.push({ file, batch });
+          refs.set(file.id, { id: file.id, digest: await digestText(text) });
+        }
+        const seen = new Map<string, string>();
+        for (const { file, batch } of replayOrder(entries, new Set())) {
+          const ref = refs.get(file.id)!;
+          if (seen.has(batch.id) && seen.get(batch.id) !== ref.digest)
+            throw new Error('Conflicting legacy edits.');
+          if (!seen.has(batch.id)) head.tail.push({ batch: batch.id, ref });
+          seen.set(batch.id, ref.digest);
+        }
+        head.legacy = files.map(({ id, checksum }) => ({ id, checksum }));
+        target = await this.reserve();
+        await this.upload(
+          target,
+          'LoopMe library index (upgrade required).json',
+          'compact-candidate',
+          JSON.stringify(parseHead(head)),
+          { protocol: 'compact-v1' },
+        );
+        const prepared = parseHead(JSON.parse((await this.versioned(target)).text));
+        if (prepared.library !== head.library)
+          throw new Error('Drive migration verification failed.');
+        // Publish a single durable choice. A lost response is recovered by reading the folder.
+        await this.patchProperties(folder.file.id, folder.revision, { compactHead: target });
+      }
+      const meta = await this.metadata(target);
+      if (
+        meta.file.trashed ||
+        !meta.file.ownedByMe ||
+        meta.file.appProperties?.loopme !== (await this.marker) ||
+        meta.file.appProperties.protocol !== 'compact-v1'
+      )
+        throw new Error('Restore the missing LoopMe library index.');
+      if (meta.file.appProperties.kind === 'compact-candidate')
+        await this.patchProperties(target, meta.revision, { kind: 'edits' });
+      await this.list();
+    }
+    const selected = target;
+    const legacy = files.filter((file) => file.id !== selected);
+    const verifyInventory = (head: Head) => {
+      const frozen = new Map(head.legacy?.map((file) => [file.id, file.checksum]));
+      if (
+        frozen.size !== legacy.length ||
+        legacy.some((file) => frozen.get(file.id) !== file.checksum)
+      )
+        throw new Error(
+          'Legacy Drive edits changed after migration. Sync is paused and all source files are retained.',
+        );
+    };
+    const trialInterval=Number(import.meta.env.VITE_DRIVE_COMPACTION_INTERVAL);
+    const ledger: Ledger = {
+      rolloverInterval:trial && Number.isInteger(trialInterval) && trialInterval>=3 && trialInterval<=256 ? trialInterval : undefined,
+      reserve: () => this.reserve(),
+      load: async () => {
+        const { text, revision } = await this.versioned(target);
+        const head = parseHead(JSON.parse(text));
+        verifyInventory(head);
+        if (head.account !== account) throw new Error('Incorrect Drive account for this library.');
+        return { head, revision };
+      },
+      swap: (revision, head) => this.replaceText(target, revision, JSON.stringify(parseHead(head))),
+      put: async (text, fileId) => {
+        if (new Blob([text]).size > MAX_CHECKPOINT_BYTES)
+          throw new Error('Compact Drive file exceeds the supported size.');
+        const digest = await digestText(text),
+          id = fileId ?? (await this.reserve());
+        await this.upload(id, 'LoopMe sync data.json', 'compact-data', text, { digest });
+        return { id, digest };
+      },
+      get: (ref) => this.readText(ref.id, MAX_CHECKPOINT_BYTES),
+      canRetire: trial && import.meta.env.VITE_DRIVE_COMPACTION_CLEANUP === 'true',
+      trash: async (ref) => {
+        await this.verifyConditions();
+        await this.retireBlob(ref);
+      },
+    };
+    return ledger;
+  }
+  private async patchProperties(
+    id: string,
+    revision: string,
+    appProperties: Record<string, string>,
+  ) {
+    await this.request(ROOT + '/files/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': revision },
+      body: JSON.stringify({ appProperties }),
+    });
+  }
+  private async versioned(id: string) {
+    const r = await this.request(ROOT + '/files/' + encodeURIComponent(id) + '?alt=media', {
+      cache: 'no-store',
+    });
+    const revision = r.headers.get('etag');
+    if (!revision || revision.startsWith('W/'))
+      throw new Error('Drive did not expose a strong file revision. Compact sync is unavailable.');
+    return { text: await this.boundedText(r, MAX_CHECKPOINT_BYTES), revision };
+  }
+  private async replaceText(id: string, revision: string, text: string) {
+    if (new Blob([text]).size > MAX_CHECKPOINT_BYTES)
+      throw new Error('Drive index exceeds the supported size.');
+    await this.request(UPLOAD + '/' + encodeURIComponent(id) + '?uploadType=media', {
+      method: 'PATCH',
+      headers: { 'If-Match': revision, 'Content-Type': 'application/json' },
+      body: text,
+    });
+  }
+  private async verifyConditions() {
+    if (this.probePassed) return;
+    const id = await this.reserve();
+    await this.upload(id, 'LoopMe revision check.json', 'probe', '{}', {});
+    try {
+      const first = await this.versioned(id);
+      const outcomes = await Promise.allSettled(
+        ['one', 'two'].map((value) => this.replaceText(id, first.revision, JSON.stringify(value))),
+      );
+      const stale = (reason: unknown) => reason instanceof DriveError && reason.status === 412;
+      if (
+        outcomes.filter((r) => r.status === 'fulfilled').length !== 1 ||
+        !outcomes.some((r) => r.status === 'rejected' && stale(r.reason))
+      )
+        throw new Error(
+          'Drive could not guarantee exclusive updates. Compact sync is unavailable.',
+        );
+      const current = await this.metadata(id);
+      await this.request(ROOT + '/files/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'If-Match': current.revision },
+        body: JSON.stringify({ name: 'Completed LoopMe revision check.json' }),
+      });
+      const result = await Promise.allSettled([
+        this.request(ROOT + '/files/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'If-Match': current.revision },
+          body: JSON.stringify({ trashed: true }),
+        }),
+      ]);
+      if (result[0].status !== 'rejected' || !stale(result[0].reason))
+        throw new Error('Drive could not guarantee safe file retirement.');
+      this.probePassed = true;
+    } finally {
+      // This ID was reserved exclusively for this disposable capability test.
+      await this.request(ROOT + '/files/' + encodeURIComponent(id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trashed: true }),
+      });
+    }
+  }
+  private async metadata(id: string) {
+    const r = await this.request(
+      ROOT + '/files/' + encodeURIComponent(id) + '?fields=id,trashed,ownedByMe,appProperties',
+      { cache: 'no-store' },
+    );
+    const revision = r.headers.get('etag');
+    if (!revision || revision.startsWith('W/'))
+      throw new Error('Drive did not expose a strong metadata revision.');
+    return { revision, file: (await r.json()) as Entry };
+  }
+  private async retireBlob(ref: BlobRef) {
+    const meta = await this.metadata(ref.id).catch((error) => {
+      if (error instanceof DriveError && error.status === 404) return undefined;
+      throw error;
+    });
+    if (!meta) return;
+    const { revision, file } = meta;
+    if (
+      !file.ownedByMe ||
+      file.appProperties?.loopme !== (await this.marker) ||
+      file.appProperties?.kind !== 'compact-data' ||
+      file.appProperties.digest !== ref.digest
+    )
+      throw new Error('Drive cleanup identity check failed.');
+    if (file.trashed) return;
+    if ((await digestText(await this.readText(ref.id, MAX_CHECKPOINT_BYTES))) !== ref.digest)
+      throw new Error('Drive cleanup content check failed.');
+    await this.request(ROOT + '/files/' + encodeURIComponent(ref.id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': revision },
+      body: JSON.stringify({ trashed: true }),
+    });
+  }
   private folder?: string;
   private cursor?: string;
   private cache = new Map<string, Entry>();
@@ -115,8 +368,12 @@ export class GoogleDrive implements Transport {
     const error = await response.json().catch(() => ({}));
     const detail = error?.error?.details?.find?.((d: { reason?: string } | null) => d?.reason);
     const reason = error?.error?.errors?.[0]?.reason ?? detail?.reason;
-    const disabled = reason === 'accessNotConfigured' || reason === 'SERVICE_DISABLED' || detail?.reason === 'SERVICE_DISABLED';
+    const disabled =
+      reason === 'accessNotConfigured' ||
+      reason === 'SERVICE_DISABLED' ||
+      detail?.reason === 'SERVICE_DISABLED';
     const retryable =
+      response.status === 412 ||
       response.status === 429 ||
       response.status >= 500 ||
       ['rateLimitExceeded', 'userRateLimitExceeded'].includes(reason);
@@ -129,8 +386,11 @@ export class GoogleDrive implements Transport {
             ? 'Google Drive is busy. Retrying automatically.'
             : disabled
               ? 'Enable the Google Drive API in the Google Cloud project that owns the LoopMe OAuth client, then retry.'
-              : 'Google Drive returned ' + response.status + (reason ? ' (' + reason + ')' : '') +
-                '. ' + (error?.error?.message || 'Check access and retry.');
+              : 'Google Drive returned ' +
+                response.status +
+                (reason ? ' (' + reason + ')' : '') +
+                '. ' +
+                (error?.error?.message || 'Check access and retry.');
     throw new DriveError(response.status, retryable, message);
   }
   async account(): Promise<Account> {
@@ -146,7 +406,8 @@ export class GoogleDrive implements Transport {
       (await this.marker) +
       "' } and appProperties has { key='kind' and value='" +
       kind +
-      "' }";
+      "' }" +
+      (kind === 'checkpoint' ? ' and trashed = false' : '');
     const files: Entry[] = [];
     let page = '';
     do {
@@ -155,7 +416,8 @@ export class GoogleDrive implements Transport {
         spaces: 'drive',
         corpora: 'user',
         pageSize: '1000',
-        fields: 'nextPageToken,incompleteSearch,files(id,md5Checksum,size,trashed,mimeType)',
+        fields:
+          'nextPageToken,incompleteSearch,files(id,md5Checksum,size,trashed,mimeType,appProperties)',
       });
       if (page) params.set('pageToken', page);
       const result = await (await this.request(ROOT + '/files?' + params)).json();
@@ -171,7 +433,9 @@ export class GoogleDrive implements Transport {
   async list(): Promise<RemoteFile[]> {
     // Obtain the cursor before the initial scan so an edit made during pagination is replayed.
     if (!this.cursor) {
-      const { startPageToken } = await (await this.request(ROOT + '/changes/startPageToken')).json();
+      const { startPageToken } = await (
+        await this.request(ROOT + '/changes/startPageToken')
+      ).json();
       if (!startPageToken) throw new Error('Google Drive did not return a changes cursor.');
       const files = await this.entries('edits');
       this.cache = new Map(files.map((f) => [f.id, f]));
@@ -222,7 +486,9 @@ export class GoogleDrive implements Transport {
     });
   }
   async reserve(): Promise<string> {
-    const { ids } = await (await this.request(ROOT + '/files/generateIds?count=1&space=drive')).json();
+    const { ids } = await (
+      await this.request(ROOT + '/files/generateIds?count=1&space=drive')
+    ).json();
     if (!ids?.[0]) throw new Error('Could not reserve a Drive file.');
     return ids[0];
   }
@@ -245,9 +511,12 @@ export class GoogleDrive implements Transport {
     ).json();
     return (this.folder = String(result.id));
   }
-  async read(id: string) {
+  private async readText(id: string, limit: number) {
     const res = await this.request(ROOT + '/files/' + encodeURIComponent(id) + '?alt=media');
-    if (Number(res.headers.get('Content-Length')) > MAX_BYTES)
+    return this.boundedText(res, limit);
+  }
+  private async boundedText(res: Response, limit: number) {
+    if (Number(res.headers.get('Content-Length')) > limit)
       throw new Error('Drive change file too large.');
     const stream = res.body?.getReader();
     if (!stream) throw new Error('Empty Drive response.');
@@ -257,22 +526,34 @@ export class GoogleDrive implements Transport {
       const { value, done } = await stream.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > MAX_BYTES) {
+      if (bytes > limit) {
         await stream.cancel();
         throw new Error('Drive change file too large.');
       }
       chunks.push(new Uint8Array(value));
     }
-    return validateBatch(JSON.parse(await new Blob(chunks).text()));
+    return new Blob(chunks).text();
+  }
+  async read(id: string) {
+    return validateBatch(JSON.parse(await this.readText(id, MAX_BYTES)));
   }
   async create(id: string, batch: Batch) {
+    return this.upload(id, 'Changes ' + batch.id + '.json', 'edits', JSON.stringify(batch), {});
+  }
+  private async upload(
+    id: string,
+    name: string,
+    kind: string,
+    text: string,
+    props: Record<string, string>,
+  ) {
     const boundary = 'loopme_' + crypto.randomUUID();
     const metadata = {
       id,
-      name: 'Changes ' + batch.id + '.json',
+      name,
       parents: [await this.folderId()],
       mimeType: 'application/json',
-      appProperties: { loopme: await this.marker, kind: 'edits' },
+      appProperties: { loopme: await this.marker, kind, ...props },
     };
     const body =
       '--' +
@@ -282,7 +563,7 @@ export class GoogleDrive implements Transport {
       '\r\n--' +
       boundary +
       '\r\nContent-Type: application/json\r\n\r\n' +
-      JSON.stringify(batch) +
+      text +
       '\r\n--' +
       boundary +
       '--';

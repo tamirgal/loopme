@@ -1,0 +1,118 @@
+import type { Backup } from '../api';
+import { project, same } from './model';
+
+type Video = Backup['videos'][number];
+type Item = Backup['items'][number];
+export type RecoveryChoice = 'drive' | 'device' | 'both';
+export interface RecoveryRow {
+  id: string;
+  label: string;
+  local: string;
+  remote: string;
+  addition: boolean;
+  both: boolean;
+  locked: boolean;
+}
+export function planRecovery(
+  device: Backup,
+  remote: Backup,
+  conflicted: Set<string>,
+  choices: Record<string, RecoveryChoice> = {},
+) {
+  const library = structuredClone(remote),
+    rows: RecoveryRow[] = [];
+  const videos = new Map(library.videos.map((v) => [v.videoId, v]));
+  const key = (v: string, i: string) => JSON.stringify([v, i]);
+  const items = new Map(library.items.map((i) => [key(i.videoId, i.id), i]));
+  const reserved = new Set(device.items.map((i) => key(i.videoId, i.id)));
+  const addVideo = (v: Video) => {
+    if (!videos.has(v.videoId)) {
+      const copy = structuredClone(v);
+      videos.set(v.videoId, copy);
+      library.videos.push(copy);
+    }
+  };
+  const sourceVideos = new Map(device.videos.map((v) => [v.videoId, v]));
+  for (const v of device.videos) {
+    const dest = videos.get(v.videoId);
+    const label = v.title || v.videoId;
+    if (!dest) {
+      const id = JSON.stringify([v.videoId, null]);
+      rows.push({
+        id,
+        label,
+        local: label,
+        remote: 'Absent from Drive',
+        addition: true,
+        both: false,
+        locked: false,
+      });
+      if (choices[id] === 'device') addVideo(v);
+      continue;
+    }
+    for (const field of ['title', 'channel', 'artist', 'durationMs', 'tags'] as const) {
+      if (same(v[field], dest[field])) continue;
+      const id = JSON.stringify([v.videoId, null, field]);
+      const locked = conflicted.has(key(v.videoId, ''));
+      rows.push({
+        id,
+        label: label + ' · ' + field,
+        local: JSON.stringify(v[field] ?? ''),
+        remote: JSON.stringify(dest[field] ?? ''),
+        addition: false,
+        both: false,
+        locked,
+      });
+      if (!locked && choices[id] === 'device') Object.assign(dest, { [field]: v[field] });
+    }
+  }
+  const content = (i: Item) => [i.name, i.startMs, i.endMs, i.notes, [...(i.tags ?? [])].sort()];
+  const show = (i: Item) =>
+    [i.name, i.startMs + '–' + (i.endMs ?? 'bookmark') + ' ms', i.notes, (i.tags ?? []).join(', ')]
+      .filter(Boolean)
+      .join('\n');
+  for (const i of device.items) {
+    const id = key(i.videoId, i.id),
+      existing = items.get(id);
+    if (existing && same(content(existing), content(i))) continue;
+    let copyId = i.id + '~shared',
+      duplicate = false;
+    if (existing) {
+      while (items.has(key(i.videoId, copyId)) || reserved.has(key(i.videoId, copyId))) {
+        const copy = items.get(key(i.videoId, copyId));
+        if (copy && same(content(copy), content(i))) {
+          duplicate = true;
+          break;
+        }
+        copyId += '~';
+      }
+    }
+    if (duplicate) continue;
+    const locked = conflicted.has(id) || conflicted.has(key(i.videoId, ''));
+    rows.push({
+      id,
+      label: (sourceVideos.get(i.videoId)?.title || i.videoId) + ' · ' + i.name,
+      local: show(i),
+      remote: existing ? show(existing) : 'Absent from Drive',
+      addition: !existing,
+      both: !!existing,
+      locked,
+    });
+    const choice = choices[id];
+    if (choice === 'device' && !locked) {
+      if (existing) Object.assign(existing, structuredClone(i));
+      else {
+        addVideo(sourceVideos.get(i.videoId)!);
+        library.items.push(structuredClone(i));
+      }
+    } else if (existing && choice === 'both') {
+      const copy = { ...structuredClone(i), id: copyId };
+      library.items.push(copy);
+      items.set(key(i.videoId, copyId), copy);
+    }
+  }
+  return { rows, library };
+}
+export function recoveryFingerprint(library: Backup) {
+  return JSON.stringify([...project(library)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}

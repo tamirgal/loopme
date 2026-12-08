@@ -195,7 +195,7 @@ export function DriveBar({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     signing.current = controller;
     try {
-      const token = await authorize();
+      const token = await authorize(state?.account.email);
       controller.signal.throwIfAborted();
       const drive = new GoogleDrive(token.access_token, controller.signal),
         account = await drive.account();

@@ -17,7 +17,8 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 SCOPE = "https://www.googleapis.com/auth/drive.file"
-GIS = """window.google={accounts:{oauth2:{initTokenClient(options){return {requestAccessToken(){
+GIS = """window.google={accounts:{oauth2:{initTokenClient(options){return {requestAccessToken(request){
+  window.lastGoogleRequest = [options.login_hint || null, request.prompt];
   options.callback({access_token:'synthetic',scope:options.scope,expires_in:3600})
 }}}}}};"""
 
@@ -95,6 +96,8 @@ def connect(page, reconnect=False, conflict=False):
     else:
         page.get_by_role("button", name="Google Drive sync settings", exact=True).click()
     page.get_by_role("button", name="Reconnect Google Drive" if reconnect else "Connect Google Drive").click()
+    assert page.evaluate("window.lastGoogleRequest") == (
+        ["player@example.test", ""] if reconnect else [None, "select_account"])
     if not reconnect:
         page.get_by_role("button", name="Connect library").click()
     status = "Review edits" if conflict else "Synced with Google Drive"

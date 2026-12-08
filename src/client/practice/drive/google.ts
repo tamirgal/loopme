@@ -17,6 +17,7 @@ interface GoogleAuth {
     client_id: string;
     scope: string;
     include_granted_scopes: false;
+    login_hint?: string;
     callback: (token: Token) => void;
     error_callback: () => void;
   }): { requestAccessToken(options: { prompt: string }): void };
@@ -48,7 +49,7 @@ export function loadGoogle() {
   });
   return loading;
 }
-export function authorize() {
+export function authorize(linkedEmail?: string) {
   return new Promise<Token>((resolve, reject) => {
     const api = oauth();
     if (!api) {
@@ -58,6 +59,7 @@ export function authorize() {
     api
       .initTokenClient({
         client_id: clientId,
+        login_hint: linkedEmail,
         scope,
         include_granted_scopes: false,
         callback: (t) =>
@@ -66,7 +68,7 @@ export function authorize() {
             : reject(new Error('Drive access was not granted.')),
         error_callback: () => reject(new Error('Google sign-in was closed or blocked.')),
       })
-      .requestAccessToken({ prompt: 'select_account' });
+      .requestAccessToken({ prompt: linkedEmail ? '' : 'select_account' });
   });
 }
 

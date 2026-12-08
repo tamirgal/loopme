@@ -6,7 +6,7 @@ const assets = import.meta.env.BASE_URL;
 
 function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
   const folder = assets + 'demos/';
-  const mp4 = folder + view + '.mp4?v=5';
+  const mp4 = folder + view + '.mp4?v=6';
   const [preview, setPreview] = useState(() => /iPhone|iPod/.test(navigator.userAgent));
   const [stream, setStream] = useState(() =>
     Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'))
@@ -20,10 +20,10 @@ function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
     </div>
     {preview ? <DemoAudioPreview folder={folder + view + '-frames/'} view={view} /> :
       <video className={'demo-film ' + view} controls playsInline preload="metadata"
-        aria-label={view + ' practice demo'} poster={folder + view + '.jpg?v=5'}
-        src={stream ? folder + view + '-stream/library.m3u8?v=5' : mp4}
+        aria-label={view + ' practice demo'} poster={folder + view + '.jpg?v=6'}
+        src={stream ? folder + view + '-stream/library.m3u8?v=6' : mp4}
         onError={() => stream ? setStream(false) : setPreview(true)}>
-        <track kind="captions" srcLang="en" label="English" src={folder + 'narration.vtt?v=5'} />
+        <track kind="captions" srcLang="en" label="English" src={folder + 'narration.vtt?v=6'} />
       </video>}
   </>;
 }
@@ -56,7 +56,7 @@ export function DemoLanding() {
             </div>
           </div>
           <DemoFilm key={view} view={view} />
-          <div className="demo-credit"><span>Connected Fives · Troy Grady</span><span>00:54</span></div>
+          <div className="demo-credit"><span>Lessons by Troy Grady and Nathaniel Coke</span><span>01:20</span></div>
         </section>
       </div>
     </div>

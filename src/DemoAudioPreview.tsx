@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-const frameCount = 54 * 8;
-const sheetUrl = (folder: string, n: number) => folder + String(n).padStart(2, '0') + '.jpg?v=5';
+const frameCount = 79.5 * 8;
+const sheetUrl = (folder: string, n: number) => folder + String(n).padStart(2, '0') + '.jpg?v=6';
 
 type Props = { folder: string; view: 'mobile' | 'desktop' };
 
@@ -35,7 +35,7 @@ export function DemoAudioPreview({ folder, view }: Props) {
       }}>{frame === 0 ? '▶ Play demo' : '▶ Resume demo'}</button>}
     </div>
     {error && <p role="status">Audio couldn’t start. Try the video player or open the MP4 above.</p>}
-    <audio ref={audio} controls preload="metadata" aria-label="Play narrated preview" src={folder + 'sound.mp3?v=5'}
+    <audio ref={audio} controls preload="metadata" aria-label="Play narrated preview" src={folder + 'sound.mp3?v=6'}
       onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
       onTimeUpdate={sync} onSeeked={sync} />
   </div>;

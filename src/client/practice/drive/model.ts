@@ -220,7 +220,21 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     const [video, item, field] = pathOf(key);
     if (['title', 'channel', 'durationMs'].includes(field) && values.some(Boolean))
       values = values.filter(Boolean);
-    let value = values.find((v) => same(v, preferred.get(key))) ?? values[0];
+    const preference = preferred.get(key);
+    let value = values.find((v) => same(v, preference));
+    if (value === undefined && field === 'listItems' && typeof preference === 'string') {
+      // A device displays the selected order plus independent additions. Match this
+      // materialized order on subsequent renders so a review remains stable.
+      const keys = new Set<string>(JSON.parse(preference));
+      value = values.find((candidate) => {
+        const order = new Set<string>(
+          (JSON.parse(String(candidate)) as string[]).filter((k) => keys.has(k)),
+        );
+        for (const k of [...keys].sort()) order.add(k);
+        return JSON.stringify([...order]) === preference;
+      });
+    }
+    value ??= values[0];
     if (field === 'createdAt')
       value = [...values].sort((a, b) => Date.parse(String(a)) - Date.parse(String(b)))[0];
     else if (values.length > 1) {

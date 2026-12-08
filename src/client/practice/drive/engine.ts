@@ -139,8 +139,12 @@ function capture(s: SyncState, local: Backup) {
 }
 function publishView(s: SyncState, local: Backup, view: Projection) {
   const { backup, conflicts } = renderLibrary(s.registers, local, view);
-  s.conflicts = conflicts;
   const projected = project(backup);
+  // Merged membership can extend the raw order candidate shown on this device.
+  // Record the choices that a later review of this materialized library will see.
+  s.conflicts = conflicts.some((c) => pathOf(c.key)[2] === 'listItems')
+    ? renderLibrary(s.registers, backup, projected).conflicts
+    : conflicts;
   const changed =
     view.size !== projected.size || [...view].some(([k, v]) => !same(v, projected.get(k)));
   s.baseline = [...projected];

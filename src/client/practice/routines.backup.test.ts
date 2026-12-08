@@ -1,5 +1,10 @@
 import 'fake-indexeddb/auto';
-import { expect, it } from 'vitest';
+import { readRoutineLink, routineLink, saveSharedRoutine, snapshotEntries } from './routineShare';
+import type { Routine } from './routines';
+import { afterEach, expect, it, vi } from 'vitest';
+import { Blob as StreamBlob } from 'node:buffer';
+
+afterEach(() => vi.unstubAllGlobals());
 import { changeList, exportBackup, importBackup, readLists } from './api';
 
 it('restores list backups atomically and preserves lists when importing version 1', async () => {
@@ -29,4 +34,35 @@ it('restores list backups atomically and preserves lists when importing version 
   invalid.lists![0].items.push(invalid.lists![0].items[0]);
   await expect(importBackup(invalid, () => true)).rejects.toThrow();
   expect(await readLists()).toEqual(backup.lists);
+});
+
+it('opens, saves and re-shares a standalone practice-list link with order and rule overrides', async () => {
+  vi.stubGlobal('Blob', StreamBlob);
+  const list: Routine = {
+    id: 'example',
+    name: 'Two passages',
+    rule: { mode: 'passes', count: 3 },
+    items: [
+      {
+        key: 'first',
+        name: 'Intro',
+        source: { videoId: 'aaaaaaaaaaa', videoTitle: 'Lesson', startMs: 120, endMs: 340 },
+      },
+      {
+        key: 'second',
+        name: 'Coda',
+        rule: { mode: 'manual' },
+        source: { videoId: 'bbbbbbbbbbb', videoTitle: 'Etude', startMs: 300, endMs: 900 },
+      },
+    ],
+  };
+  const share = (r: Routine) => routineLink(r, new Map(snapshotEntries(r).map((e) => [e.key, e])));
+  const received = await readRoutineLink(new URL(await share(list)).hash);
+  expect(received.items.map((i) => i.name)).toEqual(['Intro', 'Coda']);
+  expect(received.rule).toEqual(list.rule);
+  expect(received.items[1].rule).toEqual({ mode: 'manual' });
+  expect(received.items.map((i) => i.source)).toEqual(list.items.map((i) => i.source));
+  await saveSharedRoutine(received);
+  const saved = (await readLists()).find((l) => l.id === received.id)!;
+  expect(await readRoutineLink(new URL(await share(saved)).hash)).toEqual(received);
 });

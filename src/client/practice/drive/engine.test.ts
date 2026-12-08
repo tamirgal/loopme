@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openDB } from 'idb';
 import { driveStore, type Backup } from '../api';
 import { newPracticeVideo } from '../../../shared/practice';
@@ -707,60 +707,72 @@ describe('practice lists across Drive clients', () => {
       },
     ],
   });
-  it('preserves ordered library references and shared snapshots, and merges edits to separate properties', async () => {
-    const d = new MockDrive(),
-      a = await client(d),
-      b = await client(d),
-      c = await client(d);
-    await a.seed();
-    await a.edit((l) => {
-      l.version = 2;
-      l.lists = [routine()];
-    });
-    await a.sync();
-    await b.sync();
-    expect((await b.read()).lists).toEqual([routine()]);
-    await a.edit((l) => {
-      l.lists![0].name = 'Daily';
-      l.lists![0].items.reverse();
-    });
-    await b.edit((l) => {
-      l.lists![0].rule = { mode: 'manual' };
-      l.lists![0].items[0].rule = { mode: 'passes', count: 5 };
-    });
-    await a.sync();
-    await b.sync();
-    await a.sync();
-    await c.sync();
-    const result = (await c.read()).lists![0];
-    expect(result.name).toBe('Daily');
-    expect(result.rule.mode).toBe('manual');
-    expect(result.items.map((i) => i.name)).toEqual(['Solo', 'Verse']);
-    expect(result.items[0].source).toEqual(routine().items[1].source);
-    expect(result.items[1].rule).toEqual({ mode: 'passes', count: 5 });
-    expect((await a.read()).lists).toEqual((await b.read()).lists);
-    expect((await b.store.state())?.conflicts).toHaveLength(0);
-    // Simultaneous appends retain both distinct entries, including after order review.
-    await a.edit((l) => {
-      l.lists![0].items.push({ key: 'a', name: 'A' });
-    });
-    await b.edit((l) => {
-      l.lists![0].items.push({ key: 'b', name: 'B' });
-    });
-    await a.sync();
-    await b.sync();
-    const conflict = (await b.store.state())!.conflicts.find(
-      (c) => pathOf(c.key)[2] === 'listItems',
-    )!;
-    expect(conflict.label).toContain('passage order');
-    await resolve(b.store, b.session, conflict, conflict.values[0]);
-    await b.sync();
-    await a.sync();
-    expect((await a.read()).lists![0].items.map((item) => item.key).sort()).toEqual(
-      ['shared:1', videoId + ':verse', 'a', 'b'].sort(),
-    );
-    expect((await a.store.state())!.conflicts).toHaveLength(0);
-  });
+  it.each([false, true])(
+    'preserves references and concurrent appends when the local order sorts first: %s',
+    async (localFirst) => {
+      const d = new MockDrive(),
+        a = await client(d),
+        b = await client(d),
+        c = await client(d);
+      await a.seed();
+      await a.edit((l) => {
+        l.version = 2;
+        l.lists = [routine()];
+      });
+      await a.sync();
+      await b.sync();
+      expect((await b.read()).lists).toEqual([routine()]);
+      await a.edit((l) => {
+        l.lists![0].name = 'Daily';
+        l.lists![0].items.reverse();
+      });
+      await b.edit((l) => {
+        l.lists![0].rule = { mode: 'manual' };
+        l.lists![0].items[0].rule = { mode: 'passes', count: 5 };
+      });
+      await a.sync();
+      await b.sync();
+      await a.sync();
+      await c.sync();
+      const result = (await c.read()).lists![0];
+      expect(result.name).toBe('Daily');
+      expect(result.rule.mode).toBe('manual');
+      expect(result.items.map((i) => i.name)).toEqual(['Solo', 'Verse']);
+      expect(result.items[0].source).toEqual(routine().items[1].source);
+      expect(result.items[1].rule).toEqual({ mode: 'passes', count: 5 });
+      expect((await a.read()).lists).toEqual((await b.read()).lists);
+      expect((await b.store.state())?.conflicts).toHaveLength(0);
+      // Simultaneous appends retain both distinct entries, including after order review.
+      await a.edit((l) => {
+        l.lists![0].items.push({ key: 'a', name: 'A' });
+      });
+      await b.edit((l) => {
+        l.lists![0].items.push({ key: 'b', name: 'B' });
+      });
+      const first = '00000000-0000-4000-8000-000000000001',
+        last = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+      const uuid = vi.spyOn(crypto, 'randomUUID');
+      try {
+        uuid.mockReturnValueOnce(localFirst ? last : first);
+        await a.sync();
+        uuid.mockReturnValueOnce(localFirst ? first : last);
+        await b.sync();
+      } finally {
+        uuid.mockRestore();
+      }
+      const conflict = (await b.store.state())!.conflicts.find(
+        (c) => pathOf(c.key)[2] === 'listItems',
+      )!;
+      expect(conflict.label).toContain('passage order');
+      await resolve(b.store, b.session, conflict, conflict.values[0]);
+      await b.sync();
+      await a.sync();
+      expect((await a.read()).lists![0].items.map((item) => item.key).sort()).toEqual(
+        ['shared:1', videoId + ':verse', 'a', 'b'].sort(),
+      );
+      expect((await a.store.state())!.conflicts).toHaveLength(0);
+    },
+  );
   it('retains lists through rollover and recovers an offline list only after explicit approval', async () => {
     const mock = new MockDrive(),
       ledger = new FakeLedger(),

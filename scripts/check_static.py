@@ -23,7 +23,12 @@ def check_last_editor(page):
     check_full_list(page)
     row = page.get_by_test_id("loop-row").last
     toggle = row.get_by_test_id("loop-edit-toggle")
-    toggle.click()
+    if page.viewport_size["width"] <= 640:
+        expect(toggle).to_be_hidden()
+        row.get_by_role("button", name="Rename", exact=False).click()
+        row.get_by_role("button", name="Edit details").click()
+    else:
+        toggle.click()
     editor = row.get_by_test_id("loop-editor")
     expect(editor).to_be_visible()
     assert editor.evaluate("""editor => {
@@ -85,6 +90,7 @@ def check(browser, base, directory):
     artist.fill("Cordy")
     artist.press("Enter")
     page.get_by_role("textbox", name="Notes for Loop 1").fill("soft attack")
+    page.get_by_role("button", name="Video tags", exact=True).click()
     for label, tag in [("Add a video tag", "rhythm"), ("Add a tag to Loop 1", "accent")]:
         field = page.get_by_label(label, exact=True)
         field.fill(tag)
@@ -223,7 +229,35 @@ def check(browser, base, directory):
     assert phone.evaluate("document.documentElement.scrollWidth <= 390")
     phone.get_by_role("combobox", name="Playback speed").select_option("0.5")
     expect(phone.get_by_test_id("speed")).not_to_have_value("1")
-    phone.get_by_role("button", name="Loops and bookmarks", exact=False).click()
+    passages = phone.get_by_role("button", name="Loops and bookmarks", exact=False)
+    expect(passages).to_have_attribute("aria-expanded", "true")
+    expect(phone.get_by_label("Add a video tag", exact=True)).to_be_hidden()
+    passages.click()
+    expect(phone.get_by_test_id("loops-list")).to_be_hidden()
+    passages.click()
+    row = phone.get_by_test_id("loop-row").first
+    title = row.locator(".pr-loop-title")
+    title.scroll_into_view_if_needed()
+    # Tap the rendered name itself to exercise the overlapping row and pencil hit areas.
+    x, y = title.evaluate("""el => {
+        const text = [...el.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const rect = range.getClientRects()[0];
+        return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+    }""")
+    phone.mouse.click(x, y)
+    expect(row.locator(".pr-loop-row")).to_have_attribute("aria-current", "true")
+    expect(row.get_by_role("textbox", name="Passage name")).to_have_count(0)
+    row.get_by_role("button", name="Rename", exact=False).click()
+    field = row.get_by_role("textbox", name="Passage name")
+    expect(field).to_be_focused()
+    field.press("Escape")
+    loop = phone.get_by_test_id("loop-row").filter(has=phone.locator('[data-kind="loop"]')).first
+    loop.get_by_role("button", name="Play loop").click()
+    expect(phone.get_by_test_id("play")).to_have_attribute("aria-label", "Pause")
+    loop.get_by_role("button", name="Pause loop").click()
+    expect(phone.get_by_test_id("play")).to_have_attribute("aria-label", "Play")
     check_last_editor(phone)
     # A shared video opens directly, including when a different local version exists.
     phone.goto(video_share)

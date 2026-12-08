@@ -230,7 +230,7 @@ export function currentItemId(loops: PracticeLoop[], r: Range, recalledId: strin
   const armed = r.enabled ? matchingLoop(loops, r) : null;
   const rec = recalledId ? loops.find((l) => l.id === recalledId) ?? null : null;
   if (rec && isPoint(rec)) return armed ? armed.id : rec.id;
-  if (rec && armed && armed.id === rec.id) return rec.id;
+  if (rec && armed && rec.startMs === armed.startMs && rec.endMs === armed.endMs) return rec.id;
   return armed ? armed.id : null;
 }
 

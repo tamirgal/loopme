@@ -230,7 +230,8 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   const videoTags = s.video?.tags ?? [];
   // ?edit=<loopId> (from the Loop library): open that item's editor once the record has loaded.
   const editWanted = q.get('edit');
-  const [showPassages, setShowPassages] = useState(Boolean(editWanted || snapshot));
+  const [showPassages, setShowPassages] = useState(true);
+  const [showVideoTags, setShowVideoTags] = useState(false);
   useEffect(() => { if (!embedded && editWanted && s.loops.some((l) => l.id === editWanted)) s.setEditingId(editWanted); }, [editWanted, embedded, s.video?.videoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Loop library audition: the LATEST request only, applied once, when this video's player is ready
@@ -351,13 +352,6 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             <div ref={s.hostRef} className={mirrored ? "pr-video-host mirrored" : "pr-video-host"} data-testid="video-host" />
             {embedded && !videoIdOrNull && <div className="pr-overlay pr-lib-empty" data-testid="lib-empty-player"><p>Choose a loop or bookmark to play</p></div>}
             {videoIdOrNull && s.player.status === 'loading' && <div className="pr-overlay" role="status">Loading player…</div>}
-            {s.autoplayBlocked && !s.playing && s.player.status === 'ready' && (
-              <div className="pr-overlay pr-autoplay" role="alert" data-testid="autoplay-blocked">
-                <span>Your browser blocked automatic playback.</span>
-                <button type="button" className="pr-primary" data-testid="autoplay-play" autoFocus
-                  onClick={() => s.play()}>▶ Play from {fmtTime(Math.round(s.posMs), true)}</button>
-              </div>
-            )}
             {s.player.status === 'error' && (
               <div className="pr-overlay pr-blocked" role="alert" data-testid="player-error">
                 <b>{s.player.kind === 'blocked' ? 'This video can’t be played here' : s.player.kind === 'network' ? 'Player unavailable' : 'Video unavailable'}</b>
@@ -368,6 +362,11 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             )}
           </div>
 
+          {s.autoplayBlocked && !s.playing && s.player.status === 'ready' && (
+            <p className="pr-fine" role="status" data-testid="autoplay-blocked">
+              Tap Play inside the YouTube video to start playback.
+            </p>
+          )}
           <div className="pr-controls pr-transport" role="group" aria-label="Playback">
             <div className="pr-playback-buttons">
               <button onClick={s.togglePlay} disabled={blocked} className="pr-primary pr-play"
@@ -457,26 +456,32 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
 
         {!embedded && <aside className="pr-side">
           <section className="pr-panel show" aria-label="Loops and bookmarks" data-testid="loops-panel">
-            <div className="pr-panel-head">
+            <div className="pr-panel-head pr-passages-head">
               <h2 className="pr-passages-title">Loops and bookmarks</h2>
               <button className="pr-passages-toggle" aria-expanded={showPassages} aria-controls="pr-passages" onClick={() => setShowPassages(!showPassages)}>
                 Loops and bookmarks ({s.loops.length}) <span aria-hidden="true">{showPassages ? '▴' : '▾'}</span>
               </button>
-              {s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
+              {!snapshot && <button className="pr-tags-toggle" aria-label="Video tags" aria-expanded={showVideoTags}
+                aria-controls="pr-video-tag-fields" onClick={() => setShowVideoTags(!showVideoTags)}>Tags</button>}
+              {s.video && <ShareButton compact videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
             </div>
-            <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
-              {!snapshot && <><TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
+            {!snapshot && <div id="pr-video-tag-fields" hidden={!showVideoTags}>
+              <TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
                 placeholder="Tag the whole video, then Enter" onChange={s.setVideoTags} />
-              {(s.tagState.saving || s.tagState.dirty || s.tagState.error) && (
+              <p className="pr-fine" data-testid="video-tags-help">Applies to all passages in this video.</p>
+            </div>}
+              {!snapshot && (s.tagState.saving || s.tagState.dirty || s.tagState.error) && (
                 <p className={s.tagState.error ? 'pr-error' : 'pr-fine'} role={s.tagState.error ? 'alert' : 'status'} data-testid="video-tags-state">
                   {s.tagState.error ? <>Video tags not saved yet ({s.tagState.error}). <button type="button" onClick={s.retryVideoTags}>Retry</button></> : 'Saving video tags…'}</p>)}
-              <p className="pr-fine" data-testid="video-tags-help">Applies to all passages in this video.</p></>}
+            <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
               {snapshot && !s.loops.length && <p>No shared passages.</p>}
               {!snapshot && s.loops.length === 0 && <p className="pr-fine" data-testid="no-loops">Press <kbd>[</kbd> and <kbd>]</kbd> to mark a section, then <kbd>M</kbd> to save a loop — or press <kbd>M</kbd> alone (or <b>Save bookmark</b>) to keep a single moment. Loops can overlap.</p>}
               <ul className="pr-loops" data-testid="loops-list">
                 {ordered.map((l) => (
                   <LoopRow readOnly={!!snapshot} key={l.id} loop={l} slot={slotOf(l)} active={currentId === l.id} editing={s.editingId === l.id} flash={s.flashId === l.id}
                     share={s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={l} />}
+                    playing={currentId === l.id && s.playing} playbackDisabled={s.player.status !== 'ready'}
+                    onPlaybackClick={() => currentId === l.id ? s.togglePlay() : s.recall(l, true)}
                     onSelect={() => s.recall(l, !!snapshot)} onEdit={(patch, immediate) => s.editLoop(l.id, patch, immediate)} onFlush={() => s.flushLoop(l.id)}
                     onTime={(which, text) => s.editLoopTime(l.id, which, text)}
                     artist={artist} onArtist={s.setArtist} onTag={(t) => navigate(libraryLinkFor({ tags: [t] }))} vocab={vocab} videoTags={videoTags} artistHints={artistSuggestions(lib, '', 40)}
@@ -493,27 +498,36 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
 }
 const posRound = (ms: number) => Math.round(ms);
 
-function InlinePassageName({ name, save }: { name: string; save: (name: string) => void }) {
+function InlinePassageName({ name, save, openDetails }: { name: string; save: (name: string) => void; openDetails: () => void }) {
   const [renaming, setRenaming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!renaming) return <button type="button" className="pr-rename" ref={trigger}
+  if (!renaming) return <>{name} <button type="button" className="pr-rename" ref={trigger}
     aria-label={`Rename ${name}`} title="Rename passage" onClick={() => setRenaming(true)}>
-    {name} <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
       <path d="m3 10 7.8-7.8 3 3L6 13l-3.8.8zM9 4l3 3" strokeWidth="1.5" strokeLinejoin="round" />
     </svg>
-  </button>;
-  return <input autoFocus className="pr-inline-name" aria-label="Passage name" defaultValue={name} maxLength={120}
-    onFocus={e => e.currentTarget.select()} onBlur={e => {
-      const next = e.currentTarget.value.trim();
-      if (next && next !== name) save(next);
+  </button></>;
+  return <span className="pr-name-tools" onBlur={e => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setRenaming(false);
+  }}>
+    <input autoFocus className="pr-inline-name" aria-label="Passage name" defaultValue={name} maxLength={120}
+      onFocus={e => e.currentTarget.select()} onBlur={e => {
+        const next = e.currentTarget.value.trim();
+        if (next && next !== name) save(next);
+      }} onKeyDown={e => {
+        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Escape') e.currentTarget.value = name;
+        e.currentTarget.blur();
+        requestAnimationFrame(() => trigger.current?.focus());
+      }} />
+    <button type="button" className="pr-name-details" onMouseDown={e => e.preventDefault()} onClick={e => {
+      const input = e.currentTarget.previousElementSibling;
+      if (input instanceof HTMLInputElement) input.blur();
       setRenaming(false);
-    }} onKeyDown={e => {
-      if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-      e.preventDefault(); e.stopPropagation();
-      if (e.key === 'Escape') e.currentTarget.value = name;
-      e.currentTarget.blur();
-      requestAnimationFrame(() => trigger.current?.focus());
-    }} />;
+      openDetails();
+    }}>Edit details</button>
+  </span>;
 }
 
 /**
@@ -521,8 +535,9 @@ function InlinePassageName({ name, save }: { name: string; save: (name: string) 
  * name, typed start/end, and the note ("Add a note…" when empty). Edits live in the session state, so closing or switching the
  * editor never loses a note.
  */
-function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
+function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisabled, onPlaybackClick, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
   share: React.ReactNode; readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
+  playing: boolean; playbackDisabled: boolean; onPlaybackClick: () => void;
   artist: string; onArtist: (a: string) => void; onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[]; artistHints: string[];
   onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[] }, immediate?: boolean) => void; onFlush: () => void;
   onTime: (which: 'start' | 'end', text: string) => string | null; onToggleEdit: () => void; onDelete: () => void;
@@ -530,6 +545,7 @@ function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect
   const [name, setName] = useState(loop.name);
   const li = useRef<HTMLLIElement>(null);
   const point = isPoint(loop);
+  const playbackLabel = `${playing ? 'Pause' : 'Play'} ${point ? 'bookmark' : 'loop'} “${loop.name}”`;
   useEffect(() => { setName(loop.name); }, [loop.name]);
   useEffect(() => { if (flash) li.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [flash]);
   useLayoutEffect(() => {
@@ -549,9 +565,18 @@ function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect
     <li ref={li} className={`pr-loop${point ? ' point' : ''}${active ? ' active' : ''}${editing ? ' editing' : ''}${flash ? ' flash' : ''}`} data-testid="loop-row">
       <div className="pr-loop-head">
       <div className="pr-loop-summary">
-        <span className="pr-slot" aria-hidden="true">{slot <= 9 ? slot : '·'}</span>
+        <button type="button" className="pr-row-play" disabled={playbackDisabled} onClick={onPlaybackClick}
+          aria-label={playbackLabel} title={playbackLabel}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d={playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M6 3.5v17l14-8.5z'} />
+          </svg>
+          {slot <= 9 && <small aria-hidden="true">{slot}</small>}
+        </button>
         <span className="pr-loop-title"><span className="pr-kind" aria-hidden="true">{point ? '⚑' : '↻'}</span>{' '}
-          {readOnly ? loop.name : <InlinePassageName name={loop.name} save={value => { onEdit({ name: value }); onFlush(); }} />}
+          {readOnly ? loop.name : <InlinePassageName name={loop.name} openDetails={() => {
+            if (!editing) onToggleEdit();
+            requestAnimationFrame(() => li.current?.querySelector<HTMLInputElement>('.pr-loop-name')?.focus());
+          }} save={value => { onEdit({ name: value }); onFlush(); }} />}
         </span>
       <button className="pr-loop-row" onClick={onSelect} aria-current={active ? 'true' : undefined}
         aria-label={point

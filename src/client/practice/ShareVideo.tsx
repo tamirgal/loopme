@@ -20,7 +20,7 @@ function videoPayload({ loops, ...video }: PracticeVideo, selected: string[]): B
     items: included.map(loop => ({ ...loop, videoId: video.videoId })) };
 }
 
-type Props = { videoId: string; actionLabel?: string; video?: PracticeVideo; passage?: { id: string; name: string } };
+type Props = { videoId: string; compact?: boolean; actionLabel?: string; video?: PracticeVideo; passage?: { id: string; name: string } };
 
 export function ShareButton(props: Props) {
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -76,8 +76,8 @@ export function ShareButton(props: Props) {
         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 6 5 5 5-5" /></svg>
       </button>
       <span className="pr-share-feedback" role="status">{copied && 'Link copied'}</span>
-    </span> : <button type="button" className="pr-share-button" aria-haspopup="dialog"
-      onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}><ShareIcon />Share video</button>}
+    </span> : <button type="button" className={props.compact ? 'pr-share-button icon' : 'pr-share-button'} aria-label="Share video" title="Share video" aria-haspopup="dialog"
+      onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}><ShareIcon />{!props.compact && 'Share video'}</button>}
     {host && createPortal(<ShareDialog {...props} close={() => setHost(null)} />, host)}
   </>;
 }

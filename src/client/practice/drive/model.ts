@@ -1,0 +1,266 @@
+import { z } from 'zod';
+import type { Backup } from '../api';
+import { MIN_LOOP_MS, newPracticeVideo } from '../../../shared/practice';
+import { normalizeTag, MAX_TAGS } from '../../../shared/practiceLibrary';
+
+type Field =
+  | 'present'
+  | 'title'
+  | 'channel'
+  | 'artist'
+  | 'durationMs'
+  | 'createdAt'
+  | 'name'
+  | 'notes'
+  | 'timing'
+  | 'tag';
+type Path = [string, string | null, Field, string?];
+export type Value = boolean | string | number | [number, number | null];
+export type Projection = Map<string, Value>;
+type Candidates = Record<string, Value>;
+export type Registers = Record<string, Candidates>;
+const ms = z.number().int().nonnegative().safe();
+const uuid = z.uuid();
+const pathSchema = z.tuple(
+  [
+    z.string().regex(/^[\w-]{11}$/),
+    z.string().min(1).nullable(),
+    z.enum([
+      'present',
+      'title',
+      'channel',
+      'artist',
+      'durationMs',
+      'createdAt',
+      'name',
+      'notes',
+      'timing',
+      'tag',
+    ]),
+  ],
+  z.string(),
+);
+const writeSchema = z
+  .object({
+    key: z.string(),
+    value: z.union([z.boolean(), z.string(), ms, z.tuple([ms, ms.nullable()])]),
+    replaces: z.array(uuid),
+  })
+  .strict();
+const batchSchema = z
+  .object({
+    format: z.literal('LoopMe Drive'),
+    version: z.literal(1),
+    id: uuid,
+    writes: z.array(writeSchema).min(1).max(200000),
+  })
+  .strict();
+export type Batch = z.infer<typeof batchSchema>;
+export const MAX_BYTES = 4 * 1024 * 1024;
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const pathOf = (key: string): Path => JSON.parse(key);
+const keyOf = (v: string, i: string | null, f: Field, t?: string) =>
+  JSON.stringify(t === undefined ? [v, i, f] : [v, i, f, t]);
+export function validateBatch(raw: unknown): Batch {
+  const b = batchSchema.parse(raw),
+    keys = new Set<string>();
+  for (const w of b.writes) {
+    const p = pathSchema.parse(JSON.parse(w.key));
+    const [, item, field, tag] = p,
+      value = w.value;
+    const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing'];
+    const videoFields = ['present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
+    let valid =
+      (item === null ? videoFields : itemFields).includes(field) &&
+      p.length === (field === 'tag' ? 4 : 3);
+    if (field === 'tag') valid &&= !!tag && normalizeTag(tag) === tag && typeof value === 'boolean';
+    else if (field === 'present') valid &&= typeof value === 'boolean';
+    else if (field === 'timing')
+      valid &&= Array.isArray(value) && (value[1] === null || value[1] - value[0] >= MIN_LOOP_MS);
+    else if (field === 'durationMs') valid &&= typeof value === 'number';
+    else if (field === 'createdAt')
+      valid &&= typeof value === 'string' && Number.isFinite(Date.parse(value));
+    else valid &&= typeof value === 'string';
+    if (!valid || keys.has(w.key) || JSON.stringify(p) !== w.key || w.replaces.includes(b.id))
+      throw new Error('Invalid Drive edit.');
+    keys.add(w.key);
+  }
+  return b;
+}
+
+export function project(b: Backup): Projection {
+  const fields: Projection = new Map();
+  for (const row of [...b.videos, ...b.items]) {
+    const item = 'id' in row ? row.id : null;
+    const put = (f: Field, value: Value, tag?: string) =>
+      fields.set(keyOf(row.videoId, item, f, tag), value);
+    put('present', true);
+    put('createdAt', row.createdAt);
+    for (const t of row.tags ?? []) put('tag', true, t);
+    if ('id' in row) {
+      put('name', row.name);
+      put('notes', row.notes);
+      put('timing', [row.startMs, row.endMs]);
+    } else {
+      put('title', row.title);
+      put('channel', row.channel);
+      put('durationMs', row.durationMs);
+      put('artist', row.artist ?? '');
+    }
+  }
+  return fields;
+}
+
+export function makeBatch(before: Projection, after: Projection, registers: Registers): Batch | null {
+  const changes: Projection = new Map();
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const value = after.get(key);
+    if (same(value, before.get(key))) continue;
+    const [video, item, field] = pathOf(key);
+    const present = keyOf(video, item, 'present');
+    if (value === undefined && field !== 'present' && field !== 'tag') continue;
+    changes.set(key, value ?? false);
+    // Touch existence so a concurrent delete and child edit remain reviewable.
+    if (after.has(present)) changes.set(present, true);
+    const parent = keyOf(video, null, 'present');
+    if (after.has(parent)) changes.set(parent, true);
+  }
+  if (!changes.size) return null;
+  return {
+    format: 'LoopMe Drive',
+    version: 1,
+    id: crypto.randomUUID(),
+    writes: [...changes].map(([key, value]) => ({
+      key,
+      value,
+      replaces: Object.keys(registers[key] ?? {}).filter(
+        (id) => !(pathOf(key)[2] === 'present' && value === true && registers[key][id] === false),
+      ),
+    })),
+  };
+}
+
+// Apply a causally ordered batch once. Independent writers add candidates without erasing one another.
+export function applyBatch(registers: Registers, batch: Batch) {
+  for (const { key, value, replaces } of batch.writes) {
+    const candidates = (registers[key] ??= {});
+    for (const id of replaces) delete candidates[id];
+    candidates[batch.id] = value;
+  }
+}
+
+export interface Conflict {
+  excessTags?: boolean;
+  key: string;
+  label: string;
+  values: Value[];
+  versions: string[];
+}
+export function renderLibrary(registers: Registers, local: Backup, preferred: Projection) {
+  const chosen: Projection = new Map(),
+    conflicts: Conflict[] = [];
+  for (const [key, candidates] of Object.entries(registers)) {
+    const versions = Object.keys(candidates).sort();
+    let values = versions
+      .map((id) => candidates[id])
+      .filter((v, i, all) => all.findIndex((other) => same(v, other)) === i);
+    const [video, item, field] = pathOf(key);
+    if (['title', 'channel', 'durationMs'].includes(field) && values.some(Boolean))
+      values = values.filter(Boolean);
+    let value = values.find((v) => same(v, preferred.get(key))) ?? values[0];
+    if (field === 'createdAt')
+      value = [...values].sort((a, b) => Date.parse(String(a)) - Date.parse(String(b)))[0];
+    else if (values.length > 1) {
+      if (field === 'present') value = true; // keep the affected subtree available for review
+      conflicts.push({
+        key,
+        label: [video, item, field].filter(Boolean).join(' · '),
+        values,
+        versions,
+      });
+    }
+    chosen.set(key, value);
+  }
+  const videos: Backup['videos'] = [],
+    items: Backup['items'] = [];
+  const oldVideos = new Map(local.videos.map((v) => [v.videoId, v]));
+  const oldItems = new Map(local.items.map((i) => [JSON.stringify([i.videoId, i.id]), i]));
+  const tags = new Map<string, string[]>();
+  for (const [key, value] of chosen) {
+    const [v, i, field, t] = pathOf(key);
+    if (field === 'tag' && value && t) {
+      const entity = JSON.stringify([v, i]),
+        list = tags.get(entity) ?? [];
+      list.push(t);
+      tags.set(entity, list);
+    }
+  }
+  for (const [key, present] of chosen) {
+    const [videoId, id, field] = pathOf(key);
+    if (field !== 'present' || !present || !chosen.get(keyOf(videoId, null, 'present'))) continue;
+    const get = (f: Field) => chosen.get(keyOf(videoId, id, f));
+    const createdAt = get('createdAt') as string;
+    if (!createdAt) throw new Error('The Drive library is missing a creation date.');
+    let list = tags.get(JSON.stringify([videoId, id]))?.sort();
+    if (list && list.length > MAX_TAGS) {
+      const versions = list
+        .flatMap((tag) => Object.keys(registers[keyOf(videoId, id, 'tag', tag)]))
+        .sort();
+      conflicts.push({ key, excessTags: true, label: '', values: list, versions });
+      list = list.slice(0, MAX_TAGS);
+    }
+    if (id === null) {
+      const old = oldVideos.get(videoId);
+      const { loops: _, ...defaults } = newPracticeVideo(videoId, createdAt);
+      videos.push({
+        ...defaults,
+        ...old,
+        videoId,
+        createdAt,
+        title: get('title') as string,
+        channel: get('channel') as string,
+        durationMs: get('durationMs') as number,
+        artist: (get('artist') as string) || undefined,
+        tags: list,
+        tagsRev: same([...(old?.tags ?? [])].sort(), list ?? [])
+          ? old?.tagsRev
+          : Math.max(Date.now(), (old?.tagsRev ?? 0) + 1),
+      });
+    } else {
+      const timing = get('timing') as [number, number | null];
+      items.push({
+        videoId,
+        id,
+        createdAt,
+        updatedAt: oldItems.get(JSON.stringify([videoId, id]))?.updatedAt ?? createdAt,
+        startMs: timing[0],
+        endMs: timing[1],
+        name: get('name') as string,
+        notes: get('notes') as string,
+        tags: list,
+      });
+    }
+  }
+  const active = new Set(items.map((i) => JSON.stringify([i.videoId, i.id])));
+  for (const v of videos)
+    if (v.lastLoopId && !active.has(JSON.stringify([v.videoId, v.lastLoopId]))) v.lastLoopId = null;
+  for (const c of conflicts) {
+    const [v, i, field] = pathOf(c.key);
+    const name = i === null ? chosen.get(keyOf(v, null, 'title')) : chosen.get(keyOf(v, i, 'name'));
+    c.label =
+      (name || i || v) +
+      ' · ' +
+      (c.excessTags
+        ? 'Too many tags. Choose one to remove.'
+        : field === 'present'
+          ? 'deletion'
+          : field);
+  }
+  return {
+    backup: { format: 'LoopMe', version: 1, videos, items } as Backup,
+    conflicts: conflicts.filter((c) => {
+      const [v, i] = pathOf(c.key);
+      return chosen.get(keyOf(v, null, 'present')) && chosen.get(keyOf(v, i, 'present'));
+    }),
+  };
+}

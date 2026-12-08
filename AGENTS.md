@@ -13,9 +13,9 @@ Use Node.js 22 and npm. Install with `npm ci`, run the dev server with `npm run 
 
 ## Persistence
 
-The database name is `loopme:` followed by the deployment directory, including its trailing slash. IndexedDB version 1 has a videos store keyed by videoId and an items store keyed by [videoId, id], indexed by videoId. Video rows hold metadata, optional artist and tags, tag revision, last position, speed, working range, selected item and dates. Item rows hold a stable identifier, integer millisecond times, name, notes, explicit tags and dates. A null end denotes a point. Derive inherited tags at read time. Write individual fields in transactions. A periodic resume write changes position independently of range, speed, tags and items. Delete a video and its items in the same transaction.
+The database name is `loopme:` followed by the deployment directory, including its trailing slash. IndexedDB version 2 retains a videos store keyed by videoId and an items store keyed by [videoId, id], indexed by videoId. Video rows hold metadata, optional artist and tags, tag revision, last position, speed, working range, selected item and dates. Item rows hold a stable identifier, integer millisecond times, name, notes, explicit tags and dates. A null end denotes a point. Derive inherited tags at read time. Write individual fields in transactions. A periodic resume write changes position independently of range, speed, tags and items. Delete a video and its items in the same transaction.
 
-Theme, metronome and pending video-tag edits have namespaced localStorage keys. The last library view uses namespaced sessionStorage. JSON backups have format LoopMe, version 1 and separate videos/items arrays. Validate the entire input, review conflicts, then merge atomically. Preserve unrelated local entries. The current database and backup formats start at v1. For a schema change, increment its version, migrate existing rows in the upgrade transaction and test restoration from each previously supported backup version.
+Theme, metronome and pending video-tag edits have namespaced localStorage keys. The last library view uses namespaced sessionStorage. JSON backups have format LoopMe, version 1 and separate videos/items arrays. Validate the entire input, review conflicts, then merge atomically. Preserve unrelated local entries. The v1-to-v2 database migration adds the drive store for account binding, sync state and pending changes. The portable JSON backup remains at v1. For a schema change, increment its version, migrate existing rows in the upgrade transaction and test restoration from each previously supported backup version.
 
 ## Navigation and playback
 
@@ -26,5 +26,7 @@ Preserve the persistent library iframe, explicit play fallback, tag inheritance,
 ## Verification
 
 Run unit tests and the production build. For browser acceptance, install Python Playwright in a virtual environment, run `python -m playwright install chromium`, then `python scripts/check_static.py`. Set `BROWSER_CHANNEL=chrome` to use an installed Chrome. The check serves the default relative build under two nested names without rewrites and verifies asset loading, refresh, history, precise timing, backups and mobile layout.
+
+Run `python scripts/check_drive_sync.py` to exercise two independent browser clients with mocked Google OAuth and Drive.
 
 Exercise a real YouTube embed with normal browser autoplay policy as a separate observation. Confirm the reported video ID, playback state and advancing clock. The simulator can verify UI behavior independently of the network. Repeat deep links and real playback on the approved Pages origin before declaring a release verified. Project-owned code and artwork use the MIT license. Confirm permission before changing repository visibility or deploying.

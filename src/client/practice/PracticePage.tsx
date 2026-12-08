@@ -72,6 +72,8 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
 
   const refreshLibrary = () => { void refresh(); void practiceApi.library().then(setLib); };
 
+  useEffect(() => { window.addEventListener('loopme-drive-applied',refreshLibrary); return () => window.removeEventListener('loopme-drive-applied',refreshLibrary); }, []);
+
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     const id = canonicalVideoId(link);

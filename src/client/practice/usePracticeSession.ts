@@ -415,6 +415,31 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     const again = tagSync.restore(video.tagsRev ?? 0);
     if (again) setVideo((v) => { if (!v) return v; const n = { ...v }; if (again.length) n.tags = again; else delete n.tags; return n; });
   }, [video, tagSync]);
+  useEffect(() => {
+    if (snapshot || !videoIdOrNull) return;
+    let alive = true;
+    const refresh = () => {
+      void api.video(videoId).then(v => {
+        if (!alive || recordFor.current !== videoId) return;
+        setVideo(v); setLoops(v.loops); tagSync.restore(v.tagsRev ?? 0);
+        setSelectedId(selected => v.loops.some(l => l.id === selected) ? selected : null);
+        setEditingId(editing => v.loops.some(l => l.id === editing) ? editing : null);
+        bumpTags();
+      }, () => {
+        if (!alive) return;
+        recordFor.current = null;
+        setLoops([]); setSelectedId(null); setEditingId(null);
+        setMessage('This video was removed from the synced library.');
+      });
+    };
+    const flush = (event: Event) => {
+      const pending = (event as CustomEvent<Promise<unknown>[]>).detail;
+      pending.push(sync.flushAll(), tagSync.flush());
+    };
+    window.addEventListener('loopme-drive-applied',refresh);
+    window.addEventListener('loopme-drive-flush',flush);
+    return () => { alive=false; window.removeEventListener('loopme-drive-applied',refresh); window.removeEventListener('loopme-drive-flush',flush); };
+  }, [snapshot,videoIdOrNull,videoId,api,sync,tagSync,bumpTags]);
   const setVideoTags = useCallback((tags: string[]) => {
     const t = normalizeTags(tags);
     setVideo((v) => { if (!v) return v; const n = { ...v }; if (t.length) n.tags = t; else delete n.tags; return n; });

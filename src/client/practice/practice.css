@@ -842,3 +842,10 @@ html:has(.pr) { background: var(--paper-root); }
 .pr .pr-quick-labeled { min-height: 40px; border: 0; border-radius: 7px 0 0 7px; }
 .pr .pr-session-share .pr-share-more { border-color: var(--char-line); }
 .pr .pr-session-share button:hover { background: var(--char-line); color: var(--char-ink); }
+
+.drive-bar { padding: .55rem max(1rem, calc((100vw - 76rem) / 2)); background: var(--panel); color: var(--ink); font: .9rem/1.45 system-ui, sans-serif; border-bottom: 1px solid var(--panel-line); color-scheme: var(--scheme); }
+.drive-actions, .drive-bar fieldset { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .85rem; }
+.drive-bar[data-paused="true"] { border-inline-start: 5px solid var(--amber-d); }
+.drive-bar a { color: var(--ink); }
+.drive-bar button { background: var(--field); color: var(--ink); border: 1px solid var(--panel-line); border-radius: 8px; min-height: 40px; font: inherit; padding: .35rem .7rem; cursor: pointer; overflow-wrap: anywhere; white-space: pre-wrap; }
+.drive-bar p, .drive-bar fieldset { margin: .5rem 0; }

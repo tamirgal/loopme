@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { z } from 'zod';
 import { buildLibrary, MAX_TAGS, normalizeTags, tagVocabulary } from '../../shared/practiceLibrary';
 import { newPracticeVideo, nextLoopName, shelfItem, MIN_LOOP_MS, type PracticeLoop, type PracticeVideo } from '../../shared/practice';
+import type { SyncState } from './drive/engine';
 import { namespace } from '../../shared/deployment';
 
 const ms = z.number().int().safe().nonnegative();
@@ -39,27 +40,36 @@ const backupSchema = z.object({
 type Video = z.infer<typeof videoSchema>;
 type Item = z.infer<typeof itemSchema>;
 interface Schema extends DBSchema {
+  drive: {key: string; value: SyncState};
   videos: { key: string; value: Video };
   items: { key: [string, string]; value: Item; indexes: { byVideo: string } };
 }
-async function connect() {
-  return openDB<Schema>(namespace, 1, { upgrade(db) {
-    db.createObjectStore('videos', { keyPath: 'videoId' });
-    db.createObjectStore('items', { keyPath: ['videoId', 'id'] }).createIndex('byVideo', 'videoId');
-  } });
+async function connect(name = namespace) {
+  const db = await openDB<Schema>(name, 2, { upgrade(db, old) {
+    if (old < 1) {
+      db.createObjectStore('videos', { keyPath: 'videoId' });
+      db.createObjectStore('items', { keyPath: ['videoId', 'id'] }).createIndex('byVideo', 'videoId');
+    }
+    if (old < 2) db.createObjectStore('drive');
+  }, blocked() { window.dispatchEvent(new Event('loopme-storage-blocked')); }, blocking() { db.close(); connection = undefined; } });
+  return db;
 }
 let connection: ReturnType<typeof connect> | undefined;
-type Mode = 'readonly' | 'readwrite';
-type Tx<M extends Mode = Mode> = IDBPTransaction<Schema, ['videos', 'items'], M>;
-async function transaction<T, M extends Mode>(mode: M, run: (tx: Tx<M>) => Promise<T>) {
-  const db = await (connection ??= connect().catch(e => {
+function database() {
+  return connection ??= connect().catch(e => {
     connection = undefined;
     throw new Error('Allow browser site storage and try again. ' + e.message);
-  }));
+  });
+}
+type Mode = 'readonly' | 'readwrite';
+type Tx<M extends Mode = Mode> = IDBPTransaction<Schema, ['videos', 'items'], M>;
+async function transaction<T, M extends Mode>(mode: M, run: (tx: Tx<M>) => Promise<T>, libraryWrite = true) {
+  const db = await database();
   const tx = db.transaction(['videos', 'items'], mode);
   try {
     const result = await run(tx);
     await tx.done;
+    if (mode === 'readwrite' && libraryWrite) window.dispatchEvent(new Event('loopme-library-write'));
     return result;
   } catch (e) {
     try { tx.abort(); } catch { /* already finished */ }
@@ -67,6 +77,42 @@ async function transaction<T, M extends Mode>(mode: M, run: (tx: Tx<M>) => Promi
     throw e;
   }
 }
+export function driveStore(dbName = namespace) {
+  let isolated: ReturnType<typeof connect> | undefined;
+  const db = () => dbName === namespace ? database() : (isolated ??= connect(dbName));
+  return {
+    async state() { return (await db()).get('drive','sync'); },
+    async update<T>(run: (state: SyncState | undefined, local: Backup) => {state: SyncState; library?: Backup; result: T}) {
+      const database = await db();
+      const tx = database.transaction(['drive','videos','items'],'readwrite');
+      const videos = tx.objectStore('videos'), items = tx.objectStore('items'), drive = tx.objectStore('drive');
+      try {
+        const [state, currentVideos, currentItems] = await Promise.all([drive.get('sync'),videos.getAll(),items.getAll()]);
+        const {state:next,library,result} = run(state,{format:'LoopMe',version:1,videos:currentVideos,items:currentItems});
+        if (library) {
+          const safe = validateBackup(library);
+          const videoIds = new Set(safe.videos.map(v => v.videoId));
+          const itemKeys = new Set(safe.items.map(i => JSON.stringify([i.videoId,i.id])));
+          for (const v of currentVideos) if (!videoIds.has(v.videoId)) await videos.delete(v.videoId);
+          for (const i of currentItems) if (!itemKeys.has(JSON.stringify([i.videoId,i.id]))) await items.delete([i.videoId,i.id]);
+          const oldVideos = new Map(currentVideos.map(v => [v.videoId, v]));
+          const oldItems = new Map(currentItems.map(i => [JSON.stringify([i.videoId,i.id]), i]));
+          for (const v of safe.videos) {
+            if (!oldVideos.has(v.videoId) || JSON.stringify(videoSchema.parse(oldVideos.get(v.videoId))) !== JSON.stringify(v)) await videos.put(v);
+          }
+          for (const i of safe.items) {
+            const key = JSON.stringify([i.videoId,i.id]);
+            if (!oldItems.has(key) || JSON.stringify(itemSchema.parse(oldItems.get(key))) !== JSON.stringify(i)) await items.put(i);
+          }
+        }
+        await drive.put(next,'sync');
+        await tx.done;
+        return result;
+      } catch (error) { try { tx.abort(); } catch { /* already aborted */ } await tx.done.catch(() => {}); throw error; }
+    },
+  };
+}
+
 const now = () => new Date().toISOString();
 async function required(tx: Tx, id: string) {
   const v = await tx.objectStore('videos').get(id);
@@ -118,7 +164,7 @@ export const practiceApi = {
     const next = videoSchema.parse({ ...v, ...patch, lastPositionMs: Math.round(positionMs ?? v.lastPositionMs), updatedAt: now() });
     await tx.objectStore('videos').put(next);
     return next;
-  }),
+  }, Object.keys(body).some(key => ['title','channel','durationMs','artist','tags'].includes(key))),
   addLoop: (id: string, body: { startMs: number; endMs?: number | null; name?: string; notes?: string }) => transaction('readwrite', async tx => {
     const v = await hydrated(tx,await required(tx,id));
     const endMs = body.endMs ?? null;

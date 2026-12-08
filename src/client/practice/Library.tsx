@@ -113,7 +113,8 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     const late = window.setTimeout(() => void load(true), 1200);
     const vis = () => { if (document.visibilityState === 'visible') void load(true); };
     document.addEventListener('visibilitychange', vis);
-    return () => { window.clearTimeout(late); document.removeEventListener('visibilitychange', vis); };
+    window.addEventListener('loopme-drive-applied',vis);
+    return () => { window.clearTimeout(late); window.removeEventListener('loopme-drive-applied',vis); document.removeEventListener('visibilitychange', vis); };
   }, [load]);
 
   const filters: LibraryQuery = useMemo(() => ({ q, tags, kind }), [q, tags, kind]);

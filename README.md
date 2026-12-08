@@ -46,6 +46,10 @@ Open the local URL printed in the terminal. YouTube playback needs an internet c
 
 Use **Export file** on the home screen to back up your loops, bookmarks, notes and video history. To move from a local copy to the hosted app, or to a different browser, open the new copy and choose **Import file**. LoopMe asks before replacing conflicting records. Export a backup before clearing browser data.
 
+### Automatic Google Drive sync
+
+On a deployment configured for Google Drive, choose **Connect Google Drive** on each device and use the same account. Saved videos, passages, notes and tags sync while LoopMe is open and authorized. A visible status shows when edits are waiting, when Google needs you to reconnect, and when competing edits need review. **Disconnect** turns sync off for that browser profile. For local testing, follow the [Google Drive setup and two-client test guide](docs/google-drive-testing.md).
+
 ## Development and hosting
 
 Run `npm test` for the unit tests, `npm run build` for a production build, and `npm run preview` to try that build locally. A static web server can serve the resulting `dist/` directory. On a Pages-enabled repository, choose **GitHub Actions** under **Settings → Pages**, then run the **Publish LoopMe** workflow.

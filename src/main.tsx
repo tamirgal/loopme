@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PracticePage } from './client/practice/PracticePage';
+import { DriveBar } from './client/practice/drive/DriveBar';
 import { DemoLanding } from './DemoLanding';
 import './base.css';
 
@@ -14,6 +15,6 @@ function App() {
   const path = route.split('?')[0];
   if (!route || path === '#/demo') return <DemoLanding />;
   const id = path === '#/library' ? 'library' : /^#\/video\/([\w-]{11})$/.exec(path)?.[1] ?? null;
-  return <PracticePage videoId={id} route={route} navigate={url => { location.hash = url; }} />;
+  return <><DriveBar /><PracticePage videoId={id} route={route} navigate={url => { location.hash = url; }} /></>;
 }
 createRoot(document.getElementById('root')!).render(<App />);

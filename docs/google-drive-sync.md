@@ -1,5 +1,7 @@
 # Google Drive library sync
 
+**Implementation for account testing.** The branch uses the immutable-change-file option below. Each authorized browser discovers the same owner-scoped change files, reads incremental Drive changes, and collects concurrent values per field. IndexedDB stores the last shared projection beside the library, so an edit survives an abrupt close even before the worker builds an upload. It captures outstanding local differences and applies downloaded changes in one transaction. The present release uses the limits and recovery procedures in the [real-account testing guide](google-drive-testing.md). The following proposal records the design alternatives and original acceptance criteria.
+
 **Proposed design, 8 December 2026.** Keep LoopMe static and IndexedDB local-first. The browser reads and writes a private library in the user’s Google Drive. The user manages the Google account, quota and access. The project maintains the OAuth registration, sync code and cloud format. No library traffic needs to pass through the optional link-preview worker.
 
 ## What the user experiences

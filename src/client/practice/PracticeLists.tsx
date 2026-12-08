@@ -1,3 +1,4 @@
+import { PracticeNav } from './PracticeNav';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { practiceApi } from './api';
 import { Brand } from './Brand';
@@ -7,7 +8,7 @@ import { changeList, readLists, ruleLabel, type Rule, type Routine } from './rou
 import { createLibraryEngine } from './players';
 import { metronome } from './metronomeEngine';
 import { RoutinePlayer, type Step } from './RoutinePlayer';
-import type { LibraryEntry } from '../../shared/practiceLibrary';
+import { EMPTY_QUERY, searchLibrary, type LibraryEntry } from '../../shared/practiceLibrary';
 import { fmtTime } from '../../shared/practice';
 import { namespace } from '../../shared/deployment';
 import { ListShareControl } from './ListShareControl';
@@ -115,6 +116,7 @@ export function PracticeLists({ route }: { route: string }) {
   const list = shared ? assignment : lists.find((l) => l.id === id),
     byKey = new Map([...library, ...snapshotEntries(list)].map((loop) => [loop.key, loop]));
   const videoCount = new Set(list?.items.map(item => byKey.get(item.key)?.videoId).filter(Boolean)).size;
+  const matchingLoops = editor?.kind === 'add' ? searchLibrary(library, { ...EMPTY_QUERY, q: search }) : [];
   const pending = addKey ? byKey.get(addKey) : undefined;
   const [engine] = useState(createLibraryEngine);
   const host = useRef<HTMLDivElement>(null);
@@ -220,8 +222,9 @@ export function PracticeLists({ route }: { route: string }) {
     <main className="pr routine-page" {...theme}>
       <header className="pr-top">
         <Brand fallback={id ? '#/lists' : '#/'} />
-        <a href="#/library">Loop library</a><DriveControl/>
+        <DriveControl/>
       </header>
+      <PracticeNav />
       <div className="routine-body">
         <div className="routine-title"><h1>{list?.name ?? (id ? 'Practice list' : pending ? 'Add to list' : 'My lists')}</h1>
           {list && !shared && !run && !!list.items.length && <ListShareControl list={list} entries={byKey} />}
@@ -459,15 +462,11 @@ export function PracticeLists({ route }: { route: string }) {
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Loop or lesson name"
+                    placeholder="Name, artist, tag, or note"
                   />
                 </label>
                 <div className="routine-pick">
-                  {library
-                    .filter((e) =>
-                      (e.name + ' ' + e.videoTitle).toLowerCase().includes(search.toLowerCase()),
-                    )
-                    .map((e) => {
+                  {matchingLoops.map((e) => {
                       const exists = list.items.some((x) => x.key === e.key);
                       return (
                         <label key={e.key}>
@@ -497,9 +496,7 @@ export function PracticeLists({ route }: { route: string }) {
                 {!library.length ? (
                   <p>Save a loop in the player to add it here.</p>
                 ) : (
-                  !library.some((e) =>
-                    (e.name + ' ' + e.videoTitle).toLowerCase().includes(search.toLowerCase()),
-                  ) && <p>No matching loops.</p>
+                  !matchingLoops.length && <p>No matching loops.</p>
                 )}
                 <footer>
                   <button onClick={() => setEditor(null)}>Cancel</button>

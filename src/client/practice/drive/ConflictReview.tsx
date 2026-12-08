@@ -1,3 +1,4 @@
+import { PracticeNav } from '../PracticeNav';
 import { BackLink } from '../BackLink';
 import { useEffect, useState } from 'react';
 import { useThemeAttrs, useThemeRoot } from '../theme';
@@ -157,6 +158,7 @@ export function ConflictReview({
         <BackLink fallback={returnTo} />
         <DriveControl />
       </header>
+      <PracticeNav />
       <h1>{preview ? 'Preview decisions' : 'Review sync changes'}</h1>
       <p role="status">
         {conflicts.length

@@ -3,7 +3,7 @@
  * like a playlist. Pure — no DOM, no network. The practice store stays the single source of truth; a library
  * entry is a flattened read of it, so there is nothing to migrate and nothing to keep in sync.
  */
-import { isPoint, type PracticeLoop, type PracticeVideo } from './practice';
+import { fmtTime, isPoint, type PracticeLoop, type PracticeVideo } from './practice';
 
 export interface LibraryEntry {
   /** `<videoId>:<loopId>` — unique across videos. */
@@ -111,7 +111,11 @@ export interface LibraryQuery { q: string; tags: string[]; kind: 'all' | 'loop' 
 export const EMPTY_QUERY: LibraryQuery = { q: '', tags: [], kind: 'all' };
 export const hasFilters = (f: LibraryQuery) => f.q.trim() !== '' || f.tags.length > 0 || f.kind !== 'all';
 
-const haystack = (e: LibraryEntry) => [e.artist, e.channel, e.videoTitle, e.name, e.notes, e.tags.join(' ')].join('\n').toLowerCase();
+const haystack = (e: LibraryEntry) => [
+  e.artist, e.channel, e.videoTitle, e.name, e.notes, e.key,
+  ...e.tags.map(tag => '#' + tag),
+  fmtTime(e.startMs, true), e.endMs === null ? '' : fmtTime(e.endMs, true),
+].join('\n').toLowerCase();
 
 /**
  * Case-insensitive, every whitespace-separated term must occur somewhere across artist, channel, video title,

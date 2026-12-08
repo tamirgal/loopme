@@ -78,6 +78,10 @@ describe('searchLibrary', () => {
     expect(ids('picking')).toEqual(['b1']);                // tag / title / notes
     expect(ids('legacy')).toEqual(['c1']);                 // an old record is searchable at once
   });
+  it('matches a tagged passage by time or identifier across fields', () => {
+    expect(ids('#BENDS 0:20 cordy pre-bend')).toEqual(['a1']);
+    expect(ids('bbbbbbbbbbb:b1')).toEqual(['b1']);
+  });
   it('needs ALL terms, in any order and across fields', () => {
     expect(ids('intro slow')).toEqual(['b1']);             // name "Intro" + tag "slow" — a2 is Intro but not slow
     expect(ids('slow intro cordy')).toEqual([]);

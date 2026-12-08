@@ -1,3 +1,4 @@
+import { PracticeNav } from './PracticeNav';
 import { DriveControl } from './drive/DriveControl';
 import { PracticeLists } from './PracticeLists';
 import { Brand } from './Brand';
@@ -94,6 +95,7 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
         <span className="pr-spacer" />
         <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
       </header>
+      <PracticeNav />
       <section className="pr-intro" aria-labelledby="pr-intro-title">
         <div><h2 id="pr-intro-title">One more time, at your tempo.</h2>
           <p>Slow down a YouTube lesson, loop the tricky bars, and save your place.</p>
@@ -118,15 +120,7 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
       </section>
       <div className="pr-home-workspace">
       <section className={shelf?.length ? "pr-recent populated" : "pr-recent"} aria-labelledby="pr-shelf-h">
-        <div className="pr-continue-head">
-          <h2 id="pr-shelf-h">Continue practicing</h2>
-          <a className="pr-my-lists" href="#/lists">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 5h17M3 11h10M3 17h7m6-5 6 4-6 4z"/>
-            </svg>
-            My lists
-          </a>
-        </div>
+        <h2 id="pr-shelf-h">Continue practicing</h2>
         {shelf === null && <p className="pr-fine">Loading…</p>}
         {shelfError && <p className="pr-error" role="alert">Could not load your shelf: {shelfError}</p>}
         {shelf && shelf.length === 0 && !shelfError && <p className="pr-fine" data-testid="shelf-empty">Nothing yet — videos you practice show up here with your place, speed and last loop.</p>}
@@ -317,7 +311,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   );
   if (s.loadError) return (
     <main className="pr" {...themeAttrs}><header className="pr-top"><Brand /><span className="pr-spacer" /><div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div></header>
-      <p className="pr-error" role="alert">Could not open this video: {s.loadError}</p></main>
+      <PracticeNav /><p className="pr-error" role="alert">Could not open this video: {s.loadError}</p></main>
   );
 
   const artist = s.video?.artist ?? '';
@@ -337,11 +331,11 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
       <header className="pr-top">
         <Brand />
         <span className="pr-spacer" />
-        {!snapshot && <a className="pr-yt" href={libHref} data-testid="to-library" onClick={(e) => { e.preventDefault(); navigate(libHref); }}>Loop library →</a>}
         <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">Open on YouTube ↗</a>
         <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
       </header>
       )}
+      {!embedded && <PracticeNav libraryHref={snapshot ? undefined : libHref} />}
       {shareActions}
       {simDur > 0 && !embedded && <p className="pr-sim" role="status">Simulated player (?sim=1) — a test clock, not YouTube.</p>}
 

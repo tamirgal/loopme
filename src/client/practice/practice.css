@@ -940,13 +940,9 @@ html:has(.pr) { background: var(--paper-root); }
 .drive-recovery-bulk { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .drive-recovery-bulk label { min-width: 0; }
 .drive-recovery > button { justify-self: start; }
-.pr-continue-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
-.pr-home .pr-continue-head #pr-shelf-h { margin:0; }
-.pr-home .pr-my-lists { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 12px; border:1px solid var(--panel-line); border-radius:8px; color:var(--time); font-weight:650; text-decoration:none; }
-.pr-home .pr-my-lists:hover, .pr-home .pr-my-lists:focus-visible { border-color:var(--time); background:var(--field-soft); }
 
 .pr-brand-nav { display:flex; align-items:center; gap:12px; }
-.pr .pr-brand-nav { flex:none; }
+.pr .pr-brand-nav { flex:0 1 auto; max-width:100%; flex-wrap:wrap; }
 .pr a.loopme-back, .demo-nav a.loopme-back {
   display:inline-grid; place-items:center; flex:none; box-sizing:border-box;
   width:44px; height:44px; padding:0; border:0; border-radius:50%; color:inherit;
@@ -955,3 +951,47 @@ html:has(.pr) { background: var(--paper-root); }
 .pr a.loopme-back:hover, .demo-nav a.loopme-back:hover { background:color-mix(in srgb, currentColor 16%, transparent); }
 .pr a.loopme-back:focus-visible, .demo-nav a.loopme-back:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 @media(max-width:640px) { .pr-brand-nav {gap:8px} }
+
+/* Keep the last control reachable above the persistent navigation. */
+main:has(.practice-nav) { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+html:has(.practice-nav) { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+nav.practice-nav {
+  position: fixed;
+  z-index: 30;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  width: max-content;
+  margin: 0;
+  padding: 4px;
+  background: var(--panel, #252421);
+  border: 1px solid var(--panel-line, #48443e);
+  border-radius: 12px;
+  font: 600 14px/1.2 system-ui, sans-serif;
+}
+nav.practice-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-inline: 14px;
+  min-height: 44px;
+  color: var(--ink2, #cec6b9);
+  border-radius: 8px;
+  text-decoration: none;
+}
+nav.practice-nav a:is(:hover, :focus-visible) { color: var(--ink, #fff4e2); }
+nav.practice-nav a[aria-current] { background: var(--field-soft, #3e3425); color: var(--time, #ffc674); }
+@media (max-width: 640px) {
+  nav.practice-nav {
+    inset: auto 0 0;
+    transform: none;
+    width: auto;
+    max-width: none;
+    padding: 3px 8px calc(3px + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  nav.practice-nav a { flex: 1; flex-direction: column; gap: 2px; padding: 3px; font-size: 12px; }
+}

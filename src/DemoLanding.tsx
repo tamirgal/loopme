@@ -1,3 +1,4 @@
+import { PracticeNav } from './client/practice/PracticeNav';
 import { BackLink } from './client/practice/BackLink';
 import { useEffect, useState } from 'react';
 import './demo-landing.css';
@@ -54,6 +55,7 @@ export function DemoLanding() {
         <BackLink root={!location.hash}/><span>Open-source practice player</span>
         <a href="https://github.com/tamirgal/loopme">GitHub ↗</a>
       </header>
+      <PracticeNav />
       <div className="demo-grid">
         <section className="demo-intro" aria-labelledby="demo-name">
           <h1 id="demo-name"><img src={assets + 'practice-favicon.svg'} alt="" />LoopMe</h1>

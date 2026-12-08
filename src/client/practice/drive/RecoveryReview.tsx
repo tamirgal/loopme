@@ -1,3 +1,4 @@
+import { PracticeNav } from '../PracticeNav';
 import { useMemo, useState } from 'react';
 import { useThemeAttrs, useThemeRoot } from '../theme';
 import { DriveControl } from './DriveControl';
@@ -62,6 +63,7 @@ export function RecoveryReview({
         <a href="#/library">← Back to library</a>
         <DriveControl />
       </header>
+      <PracticeNav />
       <h1>Review this device before syncing</h1>
       <p>
         Drive history has been compacted. Choose what to bring from this device into{' '}

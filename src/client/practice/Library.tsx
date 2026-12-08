@@ -1,3 +1,4 @@
+import { PracticeNav } from './PracticeNav';
 import { DriveControl } from './drive/DriveControl';
 import { ShareButton } from './ShareVideo';
 import { Brand } from './Brand';
@@ -212,9 +213,10 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     <main className="pr pr-lib" data-testid="library" {...themeAttrs}>
       <header className="pr-top">
         <Brand />
-        <div className="pr-titles"><h1>Loop library</h1><a href="#/lists">My lists</a></div>
+        <div className="pr-titles"><h1>Loop library</h1></div>
         <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
       </header>
+      <PracticeNav />
 
       <div className="pr-lib-grid">
         <section className="pr-lib-filters" aria-label="Search and filters">

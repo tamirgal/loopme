@@ -1,3 +1,4 @@
+import { PracticeNav } from './PracticeNav';
 import { DriveControl } from './drive/DriveControl';
 import { useEffect, useMemo, useState } from 'react';
 import { assemble, exportBackup, mergeShare, previewShare, type Backup, type SharePreview, type ShareChoice } from './api';
@@ -103,6 +104,7 @@ export function SharedLibrary({ route, renderVideo }: {
   }
   return <main className="pr pr-landing" {...attrs}>
     <header className="pr-top"><Brand /><div className="pr-tools"><DriveControl /></div></header>
+      <PracticeNav />
     <section className="pr-libcard pr-share-review">
       <h1>{backup || message ? 'Shared library' : 'Opening shared link…'}</h1>
       {!review && !message && <p>Reading link…</p>}

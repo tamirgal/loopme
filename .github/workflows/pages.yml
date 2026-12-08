@@ -30,6 +30,15 @@ jobs:
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
+      - name: Build isolated Drive compaction trial
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          VITE_DRIVE_COMPACTION_TRIAL: 'true'
+          VITE_DRIVE_COMPACTION_INTERVAL: '3'
+          PAGES_BASE: ${{ steps.pages.outputs.base_path }}/drive-compact-trial/
+        run: |
+          npm run build -- --outDir "$RUNNER_TEMP/drive-compact-trial"
+          mv "$RUNNER_TEMP/drive-compact-trial" dist/drive-compact-trial
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

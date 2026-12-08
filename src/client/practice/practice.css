@@ -939,9 +939,10 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-brand-nav { display:flex; align-items:center; gap:12px; }
 .pr .pr-brand-nav { flex:none; }
 .pr a.loopme-back, .demo-nav a.loopme-back {
-  display:inline-flex; align-items:center; justify-content:center; gap:5px; box-sizing:border-box;
-  min-height:44px; padding:0 9px; color:inherit; background:transparent; border:1px solid var(--panel-line,#575149);
-  border-radius:8px; font:600 14px/1 system-ui,sans-serif; text-decoration:none;
+  display:inline-grid; place-items:center; flex:none; box-sizing:border-box;
+  width:44px; height:44px; padding:0; border:0; border-radius:50%; color:inherit;
+  background:color-mix(in srgb, currentColor 8%, transparent); text-decoration:none;
 }
-.pr a.loopme-back:hover, .demo-nav a.loopme-back:hover { border-color:currentColor; }
+.pr a.loopme-back:hover, .demo-nav a.loopme-back:hover { background:color-mix(in srgb, currentColor 16%, transparent); }
+.pr a.loopme-back:focus-visible, .demo-nav a.loopme-back:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 @media(max-width:640px) { .pr-brand-nav {gap:8px} }

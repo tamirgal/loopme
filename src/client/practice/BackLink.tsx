@@ -37,7 +37,8 @@ export function BackLink({ fallback = '#/', root = false }: { fallback?: string;
     window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
   }
   return <a className="loopme-back" href={target || location.pathname + location.search} onClick={back} aria-label={label} title={label}>
-    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m8 3-5 5 5 5M3 8h10"/></svg>
-    Back
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none">
+      <path d="m14.5 5.5-6.5 6.5 6.5 6.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   </a>;
 }

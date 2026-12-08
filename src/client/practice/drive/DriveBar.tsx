@@ -1,3 +1,4 @@
+import { PracticeTools } from '../PracticeTools';
 import { RecoveryReview } from './RecoveryReview';
 import { applyRecovery, previewRecovery, type RecoveryPreview } from './engine';
 import { type RecoveryChoice } from './recovery';
@@ -438,7 +439,6 @@ export function DriveBar({
       value={
         clientId || state || message
           ? {
-              linked: !!state || !!message,
               label,
               attention:
                 !!state &&
@@ -449,6 +449,7 @@ export function DriveBar({
           : null
       }
     >
+      <PracticeTools fallback={reviewing ? returnTo.current : recovering ? '#/library' : undefined} />
       {recovering ? (
         <RecoveryReview
           key={loadedRecovery?.revision}
@@ -464,7 +465,6 @@ export function DriveBar({
           conflicts={state?.conflicts ?? []}
           active={!!active}
           message={message}
-          returnTo={returnTo.current}
           apply={applyChoice}
         />
       ) : !needsLease || editorLease || !navigator.locks ? (

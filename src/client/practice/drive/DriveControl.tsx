@@ -1,6 +1,5 @@
 import { createContext, useContext, useRef } from 'react';
 export const DriveContext = createContext<{
-  linked: boolean;
   label: string;
   attention: boolean;
   anchor: HTMLButtonElement | null;
@@ -28,7 +27,11 @@ export function CloudMark() {
 export function DriveControl({ backup = false }: { backup?: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   const drive = useContext(DriveContext);
-  if (!drive || (!backup && !drive.linked)) return null;
+  if (!drive) return backup ? null : (
+    <button disabled aria-label="Google Drive sync unavailable" className="drive-indicator" title="Google Drive sync is unavailable in this deployment">
+      <CloudMark /><span className="drive-status-label">Sync off</span>
+    </button>
+  );
   return (
     <button
       ref={button}
@@ -47,7 +50,7 @@ export function DriveControl({ backup = false }: { backup?: boolean }) {
           <span aria-hidden="true">⌄</span>
         </>
       ) : (
-        drive.label
+        <span className="drive-status-label">{drive.label}</span>
       )}
     </button>
   );

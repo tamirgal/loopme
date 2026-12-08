@@ -159,7 +159,7 @@ def run(browser, url, trial=False):
         laptop.goto(url+"#/video/aaaaaaaaaaa?sim=1")
         laptop.get_by_test_id("save-loop").click()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(1)
-        expect(laptop.locator(".drive-indicator")).to_have_count(0)
+        expect(laptop.locator(".drive-indicator")).to_have_text("Sync off")
         laptop.goto(url+"#/")
         assert not google_requests, google_requests
         entry = laptop.get_by_role("button", name="Google Drive sync settings")

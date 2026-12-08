@@ -1,8 +1,6 @@
 import { PracticeNav } from '../PracticeNav';
-import { BackLink } from '../BackLink';
 import { useEffect, useState } from 'react';
-import { useThemeAttrs, useThemeRoot } from '../theme';
-import { DriveControl } from './DriveControl';
+import { useThemeAttrs } from '../theme';
 import { pathOf, same, type Conflict, type Value } from './model';
 import type { Decision } from './engine';
 
@@ -64,16 +62,13 @@ export function ConflictReview({
   conflicts,
   active,
   message,
-  returnTo,
   apply,
 }: {
   conflicts: Conflict[];
   active: boolean;
   message: string;
-  returnTo: string;
   apply(decisions: Decision[]): Promise<void>;
 }) {
-  useThemeRoot();
   const theme = useThemeAttrs();
   const [group, setGroup] = useState('');
   const [query, setQuery] = useState('');
@@ -154,10 +149,6 @@ export function ConflictReview({
   }
   return (
     <main className="pr drive-review" {...theme}>
-      <header>
-        <BackLink fallback={returnTo} />
-        <DriveControl />
-      </header>
       <PracticeNav />
       <h1>{preview ? 'Preview decisions' : 'Review sync changes'}</h1>
       <p role="status">

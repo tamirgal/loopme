@@ -1,7 +1,5 @@
 import { PracticeNav } from './PracticeNav';
-import { DriveControl } from './drive/DriveControl';
 import { PracticeLists } from './PracticeLists';
-import { Brand } from './Brand';
 import { ShareButton } from './ShareVideo';
 import { SharedLibrary } from './ShareLibrary';
 import { BackupControls } from './BackupControls';
@@ -20,17 +18,11 @@ import { latestOnly } from './tagSync';
 import type { LibraryEngine } from './players';
 import { TimeField } from './TimeField';
 import { Timeline } from './Timeline';
-import { MetronomeControl } from './Metronome';
-import { metronome } from './metronomeEngine';
-import { ThemePicker, useThemeAttrs, useThemeRoot } from './theme';
+import { useThemeAttrs } from './theme';
 import { usePracticeSession } from './usePracticeSession';
 
 /** `#/` = landing; `#/video/<videoId>` = the player. `?sim=1` swaps in the simulated player (tests only). */
 export function PracticePage({ videoId, navigate, route }: { route?: string; videoId: string | null; navigate: (p: string) => void }) {
-  useThemeRoot();   // theme the canvas/<body> for as long as any Practice route is mounted
-  // One metronome for the whole Practice area: it survives moving between landing/player/library (this component stays mounted)
-  // and is stopped and released the moment the user leaves Practice (or closes the tab).
-  useEffect(() => { const bye = () => metronome.dispose(); window.addEventListener('pagehide', bye); return () => { window.removeEventListener('pagehide', bye); bye(); }; }, []);
   if (route?.startsWith('#/assignment/')) return <PracticeLists key={route} route={route}/>;
   if (route && /^#\/lists(?:[/?]|$)/.test(route)) return <PracticeLists key={route} route={route}/>;
   if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
@@ -89,12 +81,6 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
   const themeAttrs = useThemeAttrs();
   return (
     <main className="pr pr-landing pr-home" {...themeAttrs}>
-      <header className="pr-top">
-
-        <Brand home />
-        <span className="pr-spacer" />
-        <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
-      </header>
       <PracticeNav />
       <section className="pr-intro" aria-labelledby="pr-intro-title">
         <div><h2 id="pr-intro-title">One more time, at your tempo.</h2>
@@ -310,7 +296,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
     </span>
   );
   if (s.loadError) return (
-    <main className="pr" {...themeAttrs}><header className="pr-top"><Brand /><span className="pr-spacer" /><div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div></header>
+    <main className="pr" {...themeAttrs}>
       <PracticeNav /><p className="pr-error" role="alert">Could not open this video: {s.loadError}</p></main>
   );
 
@@ -321,20 +307,13 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   const Root = embedded ? 'div' : 'main';
   return (
     <Root className={`pr pr-player${embedded ? ' embedded' : ''}`} {...themeAttrs} ref={wrap as React.RefObject<HTMLDivElement>} tabIndex={-1}>
-      {embedded ? (videoIdOrNull &&
+      {embedded && videoIdOrNull &&
         <header className="pr-embed-top">
           <div className="pr-titles"><h2 title={title}>{title}</h2>{(artist || channel) && <span className="pr-channel">{[artist, artist && channel !== artist ? channel : ''].filter(Boolean).join(' · ') || channel}</span>}</div>
           <a className="pr-yt" href={nav(videoId, null, currentId)} onClick={(e) => { e.preventDefault(); navigate(nav(videoId, posRound(s.posMs), currentId)); }}>Edit in full player →</a>
           <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">YouTube ↗</a>
         </header>
-      ) : (
-      <header className="pr-top">
-        <Brand />
-        <span className="pr-spacer" />
-        <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">Open on YouTube ↗</a>
-        <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
-      </header>
-      )}
+      }
       {!embedded && <PracticeNav libraryHref={snapshot ? undefined : libHref} />}
       {shareActions}
       {simDur > 0 && !embedded && <p className="pr-sim" role="status">Simulated player (?sim=1) — a test clock, not YouTube.</p>}
@@ -348,6 +327,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             <h1>{passage?.name || title}</h1>
             {passage?.name && <p className="pr-session-source">{title}</p>}
             {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
+            <a className="pr-session-youtube" href={watchUrl(videoId)} target="_blank" rel="noreferrer">Open on YouTube ↗</a>
             {passage && s.video && <div className="pr-session-share">
               {!snapshot && !passage.id.startsWith('tmp-') && !isPoint(passage) && <a href={'#/lists?add='+encodeURIComponent(videoId+':'+passage.id)}>Add to list</a>}
               <ShareButton key={passage.id} videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={passage}

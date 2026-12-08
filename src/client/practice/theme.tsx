@@ -86,7 +86,7 @@ export function ThemePicker() {
 
   return (
     <div className="pr-theme" ref={root} data-testid="theme-picker">
-      <button ref={trigger} type="button" className="pr-theme-btn" aria-haspopup="true" aria-expanded={open} aria-controls="pr-theme-list"
+      <button ref={trigger} type="button" className="pr-theme-btn" aria-label={'Theme: ' + themeLabel(pref)} aria-haspopup="true" aria-expanded={open} aria-controls="pr-theme-list"
         onClick={() => setOpen((o) => !o)} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } }}>
         <span aria-hidden="true">◐</span><span>Theme<span className="pr-theme-cur">: {themeLabel(pref)}</span></span>
       </button>

@@ -1,6 +1,7 @@
 import { PracticeNav } from './client/practice/PracticeNav';
-import { BackLink } from './client/practice/BackLink';
-import { useEffect, useState } from 'react';
+import { metronome } from './client/practice/metronomeEngine';
+import { useThemeAttrs } from './client/practice/theme';
+import { useEffect, useRef, useState } from 'react';
 import './demo-landing.css';
 import { DemoAudioPreview } from './DemoAudioPreview';
 
@@ -37,24 +38,27 @@ function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
 }
 
 export function DemoLanding() {
+  const page = useRef<HTMLElement>(null);
+  const theme = useThemeAttrs();
   const [view, setView] = useState<'desktop' | 'mobile'>(() =>
     window.matchMedia('(max-width: 650px)').matches ? 'mobile' : 'desktop'
   );
   useEffect(() => {
     document.title = 'LoopMe — One more time, at your tempo';
+    return metronome.registerVideo({ pause: () => {
+      page.current?.querySelector<HTMLMediaElement>('audio, video')?.pause();
+    } });
+  }, []);
+  useEffect(() => {
     const tint = document.createElement('meta');
     tint.name = 'theme-color';
-    tint.content = '#1d1c1a';
+    tint.content = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
     document.head.append(tint);
     return () => tint.remove();
-  }, []);
+  }, [theme['data-theme']]);
 
-  return <main className="demo-page">
+  return <main className="demo-page" ref={page} onPlayCapture={() => metronome.videoStarted()}>
     <div className="demo-shell">
-      <header className="demo-nav">
-        <BackLink root={!location.hash}/><span>Open-source practice player</span>
-        <a href="https://github.com/tamirgal/loopme">GitHub ↗</a>
-      </header>
       <PracticeNav />
       <div className="demo-grid">
         <section className="demo-intro" aria-labelledby="demo-name">
@@ -62,6 +66,7 @@ export function DemoLanding() {
           <h2>One more time, <br />at your tempo.</h2>
           <p>Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save your place for tomorrow.</p>
           <a className="demo-open" href="#/">Open LoopMe <span aria-hidden="true">→</span></a>
+          <a className="demo-source" href="https://github.com/tamirgal/loopme">Open source on GitHub ↗</a>
         </section>
         <section className="demo-screen" aria-label="LoopMe demo reels">
           <div className="demo-toolbar">

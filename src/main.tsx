@@ -19,8 +19,12 @@ function App() {
     return () => window.removeEventListener('hashchange', update);
   }, []);
   const path = route.split('?')[0];
-  if (!route || path === '#/demo') return <DemoLanding />;
+  const demo = !route || path === '#/demo';
   const id = path === '#/library' ? 'library' : /^#\/video\/([\w-]{11})$/.exec(path)?.[1] ?? null;
-  return <DriveBar recovering={path === '#/sync/recover'} reviewing={path === '#/sync/review'}><PracticePage videoId={id} route={route} navigate={url => { location.hash = url; }} /></DriveBar>;
+  return (
+    <DriveBar recovering={path === '#/sync/recover'} reviewing={path === '#/sync/review'}>
+      {demo ? <DemoLanding /> : <PracticePage videoId={id} route={route} navigate={url => { location.hash = url; }} />}
+    </DriveBar>
+  );
 }
 createRoot(document.getElementById('root')!).render(<App />);

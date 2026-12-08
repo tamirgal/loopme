@@ -1,7 +1,11 @@
 vi.mock('./api', () => ({ practiceApi: { library: async () => [], shelf: async () => [] } }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { PracticePage } from './PracticePage';
+import { PracticePage as Page } from './PracticePage';
+import { PracticeTools } from './PracticeTools';
+function PracticePage(props: React.ComponentProps<typeof Page>) {
+  return <><PracticeTools /><Page {...props} /></>;
+}
 import { THEME_KEY } from '../../shared/practiceTheme';
 
 let dark = false; const mqls = new Set<() => void>();

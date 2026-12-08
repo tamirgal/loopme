@@ -1,7 +1,6 @@
 import { PracticeNav } from '../PracticeNav';
 import { useMemo, useState } from 'react';
-import { useThemeAttrs, useThemeRoot } from '../theme';
-import { DriveControl } from './DriveControl';
+import { useThemeAttrs } from '../theme';
 import type { RecoveryPreview } from './engine';
 import { planRecovery, type RecoveryChoice } from './recovery';
 
@@ -20,7 +19,6 @@ export function RecoveryReview({
   apply: (choices: Record<string, RecoveryChoice>) => Promise<void>;
   reload: () => Promise<void>;
 }) {
-  useThemeRoot();
   const theme = useThemeAttrs();
   const [choices, setChoices] = useState<Record<string, RecoveryChoice>>({});
   const [filter, setFilter] = useState('');
@@ -59,10 +57,6 @@ export function RecoveryReview({
   }
   return (
     <main className="pr drive-review" {...theme}>
-      <header>
-        <a href="#/library">← Back to library</a>
-        <DriveControl />
-      </header>
       <PracticeNav />
       <h1>Review this device before syncing</h1>
       <p>

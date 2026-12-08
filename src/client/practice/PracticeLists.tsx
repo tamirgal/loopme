@@ -1,9 +1,7 @@
 import { PracticeNav } from './PracticeNav';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { practiceApi } from './api';
-import { Brand } from './Brand';
 import { useThemeAttrs } from './theme';
-import {DriveControl} from './drive/DriveControl';
 import { changeList, readLists, ruleLabel, type Rule, type Routine } from './routines';
 import { createLibraryEngine } from './players';
 import { metronome } from './metronomeEngine';
@@ -220,10 +218,6 @@ export function PracticeLists({ route }: { route: string }) {
   const activeItem = editor?.kind === 'rule' ? list?.items.find((i) => i.key === editor.key) : undefined;
   return (
     <main className="pr routine-page" {...theme}>
-      <header className="pr-top">
-        <Brand fallback={id ? '#/lists' : '#/'} />
-        <DriveControl/>
-      </header>
       <PracticeNav />
       <div className="routine-body">
         <div className="routine-title"><h1>{list?.name ?? (id ? 'Practice list' : pending ? 'Add to list' : 'My lists')}</h1>
@@ -462,7 +456,7 @@ export function PracticeLists({ route }: { route: string }) {
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Name, artist, tag, or note"
+                    placeholder="Name, channel, artist, tag, or note"
                   />
                 </label>
                 <div className="routine-pick">
@@ -485,7 +479,7 @@ export function PracticeLists({ route }: { route: string }) {
                           <span>
                             {e.name}
                             <small>
-                              {e.videoTitle || e.videoId}
+                              {e.channel && e.channel + ' · '}{e.videoTitle || e.videoId}
                               {exists ? ' · Already added' : ''}
                             </small>
                           </span>

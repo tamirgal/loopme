@@ -995,3 +995,63 @@ nav.practice-nav a[aria-current] { background: var(--field-soft, #3e3425); color
   }
   nav.practice-nav a { flex: 1; flex-direction: column; gap: 2px; padding: 3px; font-size: 12px; }
 }
+
+:root { --tools-height: calc(49px + env(safe-area-inset-top, 0px)); }
+html:has(.practice-tools) { scrollbar-gutter: stable; scroll-padding-top: var(--tools-height); }
+.pr.practice-tools {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  min-height: 0;
+  height: var(--tools-height);
+  padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right)) 0 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-inline: clamp(10px, 3vw, 32px);
+  background: var(--paper);
+  border-bottom: 1px solid var(--panel-line);
+}
+.practice-controls { display: grid; grid-template-columns: 144px 164px 156px; align-items: center; }
+.practice-tools .pr-brand-nav { flex-wrap: nowrap; }
+.practice-tools .pr-brand img { width: 27px; height: 27px; }
+.pr-library-title { max-width: var(--frame); margin: 0 auto 12px; }
+.pr-session-youtube { display: block; width: fit-content; color: var(--on-char-accent); }
+.practice-controls > button, .practice-tools .pr-theme-btn, .practice-tools .pr-metro-btn {
+  min-height: 44px;
+  color: var(--ink);
+  background: transparent;
+  border-color: transparent;
+  justify-content: center;
+}
+.practice-tools .pr-metro, .practice-tools .pr-theme { display: flex; justify-content: center; }
+.practice-tools .pr-metro.running .pr-metro-lbl { display: none; }
+.practice-tools .pr-metro-ico { color: var(--time); }
+.pr .pr-top { top: var(--tools-height); }
+@media (min-height: 940px) and (min-width: 1001px) {
+  .pr-lib-player { top: var(--tools-height); }
+}
+@media (max-width: 640px) {
+  .pr.practice-tools { padding-inline: 8px; }
+  .practice-controls { grid-template-columns: 44px auto 44px; }
+  .practice-controls > button, .practice-controls .pr-theme-btn, .practice-controls .pr-metro-btn { width: 44px; }
+  .practice-controls .drive-status-label, .practice-controls .pr-metro-lbl, .practice-controls .pr-theme-btn > span:last-child { display: none; }
+  .practice-controls .pr-metro.running .pr-metro-btn { width: auto; }
+  .practice-controls .pr-metro.running .pr-metro-ico { display: none; }
+  .practice-controls .pr-metro { gap: 0; }
+  .practice-tools .pr-brand-nav { gap: 4px; }
+  .practice-tools .pr-metro-stop, .practice-tools .pr-metro-btn, .practice-tools .pr-theme-btn { padding-inline: 5px; }
+  .practice-tools .drive-indicator { white-space: normal; line-height: 1.1; padding-inline: 3px; }
+  .pr-nowbar { top: var(--tools-height); }
+}
+
+/* Keep review actions within the scrollable space between the two persistent bars. */
+main.pr.drive-review {
+  min-height: 0;
+  max-height: calc(100dvh - var(--tools-height) - 72px - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+}
+
+@media (max-width: 360px) {
+  .practice-tools:has(.pr-metro.running) .pr-brand span { display: none; }
+}

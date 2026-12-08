@@ -90,6 +90,7 @@ def check(browser, base, directory):
     artist.fill("Cordy")
     artist.press("Enter")
     page.get_by_role("textbox", name="Notes for Loop 1").fill("soft attack")
+    page.get_by_role("button", name="Video tags", exact=True).click()
     for label, tag in [("Add a video tag", "rhythm"), ("Add a tag to Loop 1", "accent")]:
         field = page.get_by_label(label, exact=True)
         field.fill(tag)
@@ -228,7 +229,12 @@ def check(browser, base, directory):
     assert phone.evaluate("document.documentElement.scrollWidth <= 390")
     phone.get_by_role("combobox", name="Playback speed").select_option("0.5")
     expect(phone.get_by_test_id("speed")).not_to_have_value("1")
-    phone.get_by_role("button", name="Loops and bookmarks", exact=False).click()
+    passages = phone.get_by_role("button", name="Loops and bookmarks", exact=False)
+    expect(passages).to_have_attribute("aria-expanded", "true")
+    expect(phone.get_by_label("Add a video tag", exact=True)).to_be_hidden()
+    passages.click()
+    expect(phone.get_by_test_id("loops-list")).to_be_hidden()
+    passages.click()
     row = phone.get_by_test_id("loop-row").first
     title = row.locator(".pr-loop-title")
     title.scroll_into_view_if_needed()

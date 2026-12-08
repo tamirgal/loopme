@@ -227,7 +227,8 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   const videoTags = s.video?.tags ?? [];
   // ?edit=<loopId> (from the Loop library): open that item's editor once the record has loaded.
   const editWanted = q.get('edit');
-  const [showPassages, setShowPassages] = useState(Boolean(editWanted || snapshot));
+  const [showPassages, setShowPassages] = useState(true);
+  const [showVideoTags, setShowVideoTags] = useState(false);
   useEffect(() => { if (!embedded && editWanted && s.loops.some((l) => l.id === editWanted)) s.setEditingId(editWanted); }, [editWanted, embedded, s.video?.videoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Loop library audition: the LATEST request only, applied once, when this video's player is ready
@@ -452,20 +453,24 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
 
         {!embedded && <aside className="pr-side">
           <section className="pr-panel show" aria-label="Loops and bookmarks" data-testid="loops-panel">
-            <div className="pr-panel-head">
+            <div className="pr-panel-head pr-passages-head">
               <h2 className="pr-passages-title">Loops and bookmarks</h2>
               <button className="pr-passages-toggle" aria-expanded={showPassages} aria-controls="pr-passages" onClick={() => setShowPassages(!showPassages)}>
                 Loops and bookmarks ({s.loops.length}) <span aria-hidden="true">{showPassages ? '▴' : '▾'}</span>
               </button>
-              {s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
+              {!snapshot && <button className="pr-tags-toggle" aria-label="Video tags" aria-expanded={showVideoTags}
+                aria-controls="pr-video-tag-fields" onClick={() => setShowVideoTags(!showVideoTags)}>Tags</button>}
+              {s.video && <ShareButton compact videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
             </div>
-            <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
-              {!snapshot && <><TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
+            {!snapshot && <div id="pr-video-tag-fields" hidden={!showVideoTags}>
+              <TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
                 placeholder="Tag the whole video, then Enter" onChange={s.setVideoTags} />
-              {(s.tagState.saving || s.tagState.dirty || s.tagState.error) && (
+              <p className="pr-fine" data-testid="video-tags-help">Applies to all passages in this video.</p>
+            </div>}
+              {!snapshot && (s.tagState.saving || s.tagState.dirty || s.tagState.error) && (
                 <p className={s.tagState.error ? 'pr-error' : 'pr-fine'} role={s.tagState.error ? 'alert' : 'status'} data-testid="video-tags-state">
                   {s.tagState.error ? <>Video tags not saved yet ({s.tagState.error}). <button type="button" onClick={s.retryVideoTags}>Retry</button></> : 'Saving video tags…'}</p>)}
-              <p className="pr-fine" data-testid="video-tags-help">Applies to all passages in this video.</p></>}
+            <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
               {snapshot && !s.loops.length && <p>No shared passages.</p>}
               {!snapshot && s.loops.length === 0 && <p className="pr-fine" data-testid="no-loops">Press <kbd>[</kbd> and <kbd>]</kbd> to mark a section, then <kbd>M</kbd> to save a loop — or press <kbd>M</kbd> alone (or <b>Save bookmark</b>) to keep a single moment. Loops can overlap.</p>}
               <ul className="pr-loops" data-testid="loops-list">

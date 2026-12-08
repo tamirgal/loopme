@@ -8,13 +8,14 @@ function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
   const folder = assets + 'demos/';
   const mp4 = folder + view + '.mp4?v=6';
   const [preview, setPreview] = useState(() => /iPhone|iPod/.test(navigator.userAgent));
-  const [stream, setStream] = useState(() =>
-    Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'))
-  );
+  const supportsStream = Boolean(document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
+  const desktopChromium = /Chrom(?:e|ium)\//.test(navigator.userAgent) && !/Android|Mobile/.test(navigator.userAgent);
+  const [stream, setStream] = useState(supportsStream && !desktopChromium);
+  const [triedFallback, setTriedFallback] = useState(false);
   return <>
     <div className="demo-formats">
       <button type="button" onClick={() => setPreview(!preview)}>
-        {preview ? 'Use video player' : 'Use narrated preview'}
+        {preview ? 'Switch to video' : 'Switch to slideshow'}
       </button>
       <a href={mp4}>Open MP4 ↗</a>
     </div>
@@ -22,7 +23,12 @@ function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
       <video className={'demo-film ' + view} controls playsInline preload="metadata"
         aria-label={view + ' practice demo'} poster={folder + view + '.jpg?v=6'}
         src={stream ? folder + view + '-stream/library.m3u8?v=6' : mp4}
-        onError={() => stream ? setStream(false) : setPreview(true)}>
+        onError={() => {
+          if (!triedFallback && supportsStream) {
+            setTriedFallback(true);
+            setStream(!stream);
+          } else setPreview(true);
+        }}>
         <track kind="captions" srcLang="en" label="English" src={folder + 'narration.vtt?v=6'} />
       </video>}
   </>;
@@ -32,7 +38,14 @@ export function DemoLanding() {
   const [view, setView] = useState<'desktop' | 'mobile'>(() =>
     window.matchMedia('(max-width: 650px)').matches ? 'mobile' : 'desktop'
   );
-  useEffect(() => { document.title = 'LoopMe — One more time, at your tempo'; }, []);
+  useEffect(() => {
+    document.title = 'LoopMe — One more time, at your tempo';
+    const tint = document.createElement('meta');
+    tint.name = 'theme-color';
+    tint.content = '#1d1c1a';
+    document.head.append(tint);
+    return () => tint.remove();
+  }, []);
 
   return <main className="demo-page">
     <div className="demo-shell">

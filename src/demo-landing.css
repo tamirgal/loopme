@@ -1,4 +1,5 @@
-.demo-page { background: #1d1c1a; color: #f9f2e7; min-height: 100svh; padding: 0 clamp(20px, 5vw, 90px) 40px; font-family: 'Helvetica Neue', system-ui, sans-serif; color-scheme: dark; }
+html:has(.demo-page) { background-color: #1d1c1a; color-scheme: dark; }
+.demo-page { background: #1d1c1a; color: #f9f2e7; min-height: 100dvh; padding: 0 clamp(20px, 5vw, 90px) 40px; font-family: 'Helvetica Neue', system-ui, sans-serif; color-scheme: dark; }
 .demo-shell { max-width: 1480px; margin: auto; }
 .demo-nav, .demo-toolbar, .demo-credit { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .demo-nav { padding: 24px 0; border-bottom: 1px solid #4a463f; color: #c5bcae; font-size: 14px; }

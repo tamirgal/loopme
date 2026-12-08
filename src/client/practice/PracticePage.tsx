@@ -474,6 +474,8 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 {ordered.map((l) => (
                   <LoopRow readOnly={!!snapshot} key={l.id} loop={l} slot={slotOf(l)} active={currentId === l.id} editing={s.editingId === l.id} flash={s.flashId === l.id}
                     share={s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={l} />}
+                    playing={currentId === l.id && s.playing} playbackDisabled={s.player.status !== 'ready'}
+                    onPlaybackClick={() => currentId === l.id ? s.togglePlay() : s.recall(l, true)}
                     onSelect={() => s.recall(l, !!snapshot)} onEdit={(patch, immediate) => s.editLoop(l.id, patch, immediate)} onFlush={() => s.flushLoop(l.id)}
                     onTime={(which, text) => s.editLoopTime(l.id, which, text)}
                     artist={artist} onArtist={s.setArtist} onTag={(t) => navigate(libraryLinkFor({ tags: [t] }))} vocab={vocab} videoTags={videoTags} artistHints={artistSuggestions(lib, '', 40)}
@@ -490,27 +492,36 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
 }
 const posRound = (ms: number) => Math.round(ms);
 
-function InlinePassageName({ name, save }: { name: string; save: (name: string) => void }) {
+function InlinePassageName({ name, save, openDetails }: { name: string; save: (name: string) => void; openDetails: () => void }) {
   const [renaming, setRenaming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!renaming) return <button type="button" className="pr-rename" ref={trigger}
+  if (!renaming) return <>{name} <button type="button" className="pr-rename" ref={trigger}
     aria-label={`Rename ${name}`} title="Rename passage" onClick={() => setRenaming(true)}>
-    {name} <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
       <path d="m3 10 7.8-7.8 3 3L6 13l-3.8.8zM9 4l3 3" strokeWidth="1.5" strokeLinejoin="round" />
     </svg>
-  </button>;
-  return <input autoFocus className="pr-inline-name" aria-label="Passage name" defaultValue={name} maxLength={120}
-    onFocus={e => e.currentTarget.select()} onBlur={e => {
-      const next = e.currentTarget.value.trim();
-      if (next && next !== name) save(next);
+  </button></>;
+  return <span className="pr-name-tools" onBlur={e => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setRenaming(false);
+  }}>
+    <input autoFocus className="pr-inline-name" aria-label="Passage name" defaultValue={name} maxLength={120}
+      onFocus={e => e.currentTarget.select()} onBlur={e => {
+        const next = e.currentTarget.value.trim();
+        if (next && next !== name) save(next);
+      }} onKeyDown={e => {
+        if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Escape') e.currentTarget.value = name;
+        e.currentTarget.blur();
+        requestAnimationFrame(() => trigger.current?.focus());
+      }} />
+    <button type="button" className="pr-name-details" onMouseDown={e => e.preventDefault()} onClick={e => {
+      const input = e.currentTarget.previousElementSibling;
+      if (input instanceof HTMLInputElement) input.blur();
       setRenaming(false);
-    }} onKeyDown={e => {
-      if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-      e.preventDefault(); e.stopPropagation();
-      if (e.key === 'Escape') e.currentTarget.value = name;
-      e.currentTarget.blur();
-      requestAnimationFrame(() => trigger.current?.focus());
-    }} />;
+      openDetails();
+    }}>Edit details</button>
+  </span>;
 }
 
 /**
@@ -518,8 +529,9 @@ function InlinePassageName({ name, save }: { name: string; save: (name: string) 
  * name, typed start/end, and the note ("Add a note…" when empty). Edits live in the session state, so closing or switching the
  * editor never loses a note.
  */
-function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
+function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisabled, onPlaybackClick, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
   share: React.ReactNode; readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
+  playing: boolean; playbackDisabled: boolean; onPlaybackClick: () => void;
   artist: string; onArtist: (a: string) => void; onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[]; artistHints: string[];
   onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[] }, immediate?: boolean) => void; onFlush: () => void;
   onTime: (which: 'start' | 'end', text: string) => string | null; onToggleEdit: () => void; onDelete: () => void;
@@ -527,6 +539,7 @@ function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect
   const [name, setName] = useState(loop.name);
   const li = useRef<HTMLLIElement>(null);
   const point = isPoint(loop);
+  const playbackLabel = `${playing ? 'Pause' : 'Play'} ${point ? 'bookmark' : 'loop'} “${loop.name}”`;
   useEffect(() => { setName(loop.name); }, [loop.name]);
   useEffect(() => { if (flash) li.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [flash]);
   useLayoutEffect(() => {
@@ -546,9 +559,18 @@ function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect
     <li ref={li} className={`pr-loop${point ? ' point' : ''}${active ? ' active' : ''}${editing ? ' editing' : ''}${flash ? ' flash' : ''}`} data-testid="loop-row">
       <div className="pr-loop-head">
       <div className="pr-loop-summary">
-        <span className="pr-slot" aria-hidden="true">{slot <= 9 ? slot : '·'}</span>
+        <button type="button" className="pr-row-play" disabled={playbackDisabled} onClick={onPlaybackClick}
+          aria-label={playbackLabel} title={playbackLabel}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d={playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M6 3.5v17l14-8.5z'} />
+          </svg>
+          {slot <= 9 && <small aria-hidden="true">{slot}</small>}
+        </button>
         <span className="pr-loop-title"><span className="pr-kind" aria-hidden="true">{point ? '⚑' : '↻'}</span>{' '}
-          {readOnly ? loop.name : <InlinePassageName name={loop.name} save={value => { onEdit({ name: value }); onFlush(); }} />}
+          {readOnly ? loop.name : <InlinePassageName name={loop.name} openDetails={() => {
+            if (!editing) onToggleEdit();
+            requestAnimationFrame(() => li.current?.querySelector<HTMLInputElement>('.pr-loop-name')?.focus());
+          }} save={value => { onEdit({ name: value }); onFlush(); }} />}
         </span>
       <button className="pr-loop-row" onClick={onSelect} aria-current={active ? 'true' : undefined}
         aria-label={point

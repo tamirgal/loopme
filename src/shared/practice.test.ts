@@ -387,6 +387,10 @@ describe('currentItemId — one unambiguous current item', () => {
   const L = lp('loop', 10_000, 20_000), P = lp('pt', 10_000, null), L2 = lp('loop2', 40_000, 50_000);
   const armed = { startMs: 10_000, endMs: 20_000, enabled: true }, disarmed = { ...armed, enabled: false };
   it('an armed range makes its loop current', () => { expect(currentItemId([L, P, L2], armed, null)).toBe('loop'); expect(currentItemId([L, P], armed, 'loop')).toBe('loop'); });
+  it('keeps the recalled row current when two loops share endpoints', () => {
+    const duplicate = { ...L, id: 'duplicate' };
+    expect(currentItemId([L, duplicate], armed, duplicate.id)).toBe(duplicate.id);
+  });
   it('range → point recall: only the point is current; the retained, disarmed A/B does not keep the loop current', () => {
     expect(currentItemId([L, P], disarmed, 'pt')).toBe('pt');
     expect(currentItemId([L, P], disarmed, null)).toBeNull();

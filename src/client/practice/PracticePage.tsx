@@ -348,13 +348,6 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             <div ref={s.hostRef} className={mirrored ? "pr-video-host mirrored" : "pr-video-host"} data-testid="video-host" />
             {embedded && !videoIdOrNull && <div className="pr-overlay pr-lib-empty" data-testid="lib-empty-player"><p>Choose a loop or bookmark to play</p></div>}
             {videoIdOrNull && s.player.status === 'loading' && <div className="pr-overlay" role="status">Loading player…</div>}
-            {s.autoplayBlocked && !s.playing && s.player.status === 'ready' && (
-              <div className="pr-overlay pr-autoplay" role="alert" data-testid="autoplay-blocked">
-                <span>Your browser blocked automatic playback.</span>
-                <button type="button" className="pr-primary" data-testid="autoplay-play" autoFocus
-                  onClick={() => s.play()}>▶ Play from {fmtTime(Math.round(s.posMs), true)}</button>
-              </div>
-            )}
             {s.player.status === 'error' && (
               <div className="pr-overlay pr-blocked" role="alert" data-testid="player-error">
                 <b>{s.player.kind === 'blocked' ? 'This video can’t be played here' : s.player.kind === 'network' ? 'Player unavailable' : 'Video unavailable'}</b>
@@ -365,6 +358,11 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             )}
           </div>
 
+          {s.autoplayBlocked && !s.playing && s.player.status === 'ready' && (
+            <p className="pr-fine" role="status" data-testid="autoplay-blocked">
+              Tap Play inside the YouTube video to start playback.
+            </p>
+          )}
           <div className="pr-controls pr-transport" role="group" aria-label="Playback">
             <div className="pr-playback-buttons">
               <button onClick={s.togglePlay} disabled={blocked} className="pr-primary pr-play"

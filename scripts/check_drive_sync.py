@@ -185,7 +185,13 @@ def run(browser, url):
             toggle = page.locator("button[aria-controls='pr-passages']")
             if toggle.is_visible() and toggle.get_attribute("aria-expanded") == "false":
                 toggle.click()
-            page.get_by_test_id("loop-edit-toggle").click()
+            row = page.get_by_test_id("loop-row")
+            expect(row).to_be_visible()
+            if page.viewport_size["width"] <= 640:
+                row.get_by_role("button", name="Rename", exact=False).click()
+                row.get_by_role("button", name="Edit details").click()
+            else:
+                row.get_by_test_id("loop-edit-toggle").click()
             page.get_by_role("textbox", name="Notes for Bookmark 1").fill(text)
             page.get_by_test_id("loop-edit-toggle").click()
         edit_note(phone, "Use the slide")

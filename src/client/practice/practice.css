@@ -935,3 +935,13 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-home .pr-continue-head #pr-shelf-h { margin:0; }
 .pr-home .pr-my-lists { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 12px; border:1px solid var(--panel-line); border-radius:8px; color:var(--time); font-weight:650; text-decoration:none; }
 .pr-home .pr-my-lists:hover, .pr-home .pr-my-lists:focus-visible { border-color:var(--time); background:var(--field-soft); }
+
+.pr-brand-nav { display:flex; align-items:center; gap:12px; }
+.pr .pr-brand-nav { flex:none; }
+.pr a.loopme-back, .demo-nav a.loopme-back {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; box-sizing:border-box;
+  min-height:44px; padding:0 9px; color:inherit; background:transparent; border:1px solid var(--panel-line,#575149);
+  border-radius:8px; font:600 14px/1 system-ui,sans-serif; text-decoration:none;
+}
+.pr a.loopme-back:hover, .demo-nav a.loopme-back:hover { border-color:currentColor; }
+@media(max-width:640px) { .pr-brand-nav {gap:8px} }

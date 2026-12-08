@@ -193,11 +193,10 @@ export function PracticeLists({ route }: { route: string }) {
   return (
     <main className="pr routine-page" {...theme}>
       <header className="pr-top">
-        <Brand />
+        <Brand fallback={id ? '#/lists' : '#/'} />
         <a href="#/library">Loop library</a>
       </header>
       <div className="routine-body">
-        {id && <a href="#/lists">‹ My lists</a>}
         <h1>{list?.name ?? (id ? 'Practice list' : pending ? 'Add to list' : 'My lists')}</h1>
         {error && <p role="alert">{error}</p>}
         {loading ? (

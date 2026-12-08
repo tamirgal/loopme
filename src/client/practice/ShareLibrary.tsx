@@ -114,7 +114,6 @@ export function SharedLibrary({ route, renderVideo }: {
           <button className="pr-primary" disabled={busy} onClick={() => void apply()}>Add to my library</button>}
       </>}
       {message && <p role="status">{message}</p>}
-      <a href="#/">Back to home</a>
     </section>
   </main>;
 }

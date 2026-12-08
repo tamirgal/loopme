@@ -142,7 +142,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
 
   // ---- keep the URL (reloadable) and the saved view (return from the player) in step
   useEffect(() => {
-    window.history.replaceState(null, '', libraryUrl({ q, tags, kind, videoId: sel?.videoId ?? null, loopId: sel?.loopId ?? null }, passthrough()));
+    window.history.replaceState(history.state, '', libraryUrl({ q, tags, kind, videoId: sel?.videoId ?? null, loopId: sel?.loopId ?? null }, passthrough()));
   }, [q, tags, kind, sel?.videoId, sel?.loopId]);
   // Scroll offsets live in a ref fed ONLY by scroll events, so nothing ever reads a DOM node that React has already detached
   // (that is what zeroed them on unmount), and nothing is written until the restore below has finished (that is what zeroed

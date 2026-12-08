@@ -332,6 +332,20 @@ def check(browser, base, directory):
             path = u.path.split("/",2)[-1]
             assert path in allowed_static or path.startswith(("assets/", "demos/")), url
     assert not errors, errors
+    nav = fresh.new_page()
+    nav.goto(base + "#/library?q=soft&sim=1")
+    nav.get_by_role("link", name="My lists", exact=True).click()
+    expect(nav.get_by_role("heading", name="My lists", exact=True)).to_be_visible()
+    nav.reload()
+    nav.get_by_role("link", name="Back to loop library").click()
+    expect(nav.locator("#pr-lib-search")).to_have_value("soft")
+    nav.go_forward()
+    expect(nav.get_by_role("heading", name="My lists", exact=True)).to_be_visible()
+    direct = fresh.new_page()
+    direct.goto(base + "#/lists/direct-link")
+    direct.get_by_role("link", name="Back to My lists").click()
+    direct.get_by_role("link", name="Back to home").click()
+    expect(direct.get_by_test_id("open-form")).to_be_visible()
     fresh.close()
     context.close()
 

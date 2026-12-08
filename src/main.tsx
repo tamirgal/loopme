@@ -5,10 +5,16 @@ import { DriveBar } from './client/practice/drive/DriveBar';
 import { DemoLanding } from './DemoLanding';
 import './base.css';
 
+import { markNavigation } from './client/practice/BackLink';
+
+markNavigation(null);
 function App() {
   const [route, setRoute] = useState(location.hash);
   useEffect(() => {
-    const update = () => setRoute(location.hash);
+    const update = (event: HashChangeEvent) => {
+      markNavigation(new URL(event.oldURL || location.href).hash);
+      setRoute(location.hash);
+    };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);

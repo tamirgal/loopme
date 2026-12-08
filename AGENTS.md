@@ -1,5 +1,7 @@
 # LoopMe project guide
 
+For requests to create a named practice loop from a YouTube video and two times, use the [loopme-loop skill](.agents/skills/loopme-loop/SKILL.md).
+
 ## Development
 
 Use Node.js 22 and npm. Install with `npm ci`, run the dev server with `npm run dev`, run Vitest with `npm test`, and type-check and bundle with `npm run build`. Serve the build with `npm run preview` or any static HTTP server. Serve remote deployments over HTTPS.

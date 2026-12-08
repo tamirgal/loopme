@@ -17,6 +17,12 @@ Learn a song one phrase at a time. Paste a YouTube link, slow down the tricky pa
 
 **Working on timing?** Open **Metronome** to set the tempo and accents. Use its trainer to raise the tempo gradually as the phrase gets easier.
 
+## Create a loop with an AI agent
+
+Give your agent a YouTube link, a passage name and two times. For example, ask “Create a LoopMe loop called Riff 1 from 1:31 to 1:38” and include the video URL. The agent returns a link that opens the selected passage.
+
+The [loopme-loop skill](.agents/skills/loopme-loop/SKILL.md) uses the open Agent Skills format. To install it in another agent, copy the entire [loopme-loop directory](.agents/skills/loopme-loop) into that agent’s skills directory. Agents with manual skill loading can read the same instructions directly. The bundled command also runs independently of an agent.
+
 ## Take your loops to your phone
 
 Use **Copy video loops link** to send someone a lesson. The link opens a player where they can practice the shared loops and bookmarks immediately. **Add to my library** saves a new video. **Update my library** merges new passages into an existing video and lets them choose how to handle conflicting edits.

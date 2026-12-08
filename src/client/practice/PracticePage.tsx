@@ -117,7 +117,15 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
       </section>
       <div className="pr-home-workspace">
       <section className={shelf?.length ? "pr-recent populated" : "pr-recent"} aria-labelledby="pr-shelf-h">
-        <h2 id="pr-shelf-h">Continue practicing</h2>
+        <div className="pr-continue-head">
+          <h2 id="pr-shelf-h">Continue practicing</h2>
+          <a className="pr-my-lists" href="#/lists">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 5h17M3 11h10M3 17h7m6-5 6 4-6 4z"/>
+            </svg>
+            My lists
+          </a>
+        </div>
         {shelf === null && <p className="pr-fine">Loading…</p>}
         {shelfError && <p className="pr-error" role="alert">Could not load your shelf: {shelfError}</p>}
         {shelf && shelf.length === 0 && !shelfError && <p className="pr-fine" data-testid="shelf-empty">Nothing yet — videos you practice show up here with your place, speed and last loop.</p>}
@@ -151,7 +159,7 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
       <aside className="pr-home-library" aria-label="Library tools">
       <section className="pr-libcard" aria-labelledby="pr-lib-h" data-testid="library-card">
         <div className="pr-libhead">
-          <h2 id="pr-lib-h">Loop library</h2><a href="#/lists">My lists</a>
+          <h2 id="pr-lib-h">Loop library</h2>
           <button type="submit" form="pr-home-search" className="pr-browse" data-testid="open-library">{libQ.trim() ? 'Search' : 'Browse'} →</button>
         </div>
           <p className="pr-counts" data-testid="library-counts">

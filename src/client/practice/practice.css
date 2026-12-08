@@ -713,9 +713,11 @@ html:has(.pr) { background: var(--paper-root); }
   .pr-transport .pr-mirror { flex: none; flex-direction: column; gap: 0; padding: 0; }
   .pr-mirror span { font-size: 11px; }
 }
-.pr-loop-actions .pr-group { width: auto; gap: 2px; }
-.pr-loop-actions .pr-group button { flex: none; background: transparent; border-color: transparent; padding-inline: 10px; }
-.pr-loop-actions .pr-group button.on { color: var(--on-char-accent); background: var(--amber-soft); }
+.pr-loop-actions .pr-group { width: auto; gap: 6px; }
+.pr-loop-actions .pr-group button { flex: none; min-height: 44px; padding-inline: 12px; font-weight: 600; }
+.pr-loop-actions .pr-group button:not(.on) { border-color: color-mix(in srgb, var(--char-line), var(--char-ink) 38%); }
+.pr-loop-actions .pr-group button:hover:not(:disabled) { border-color: var(--char-ink); }
+
 .pr-loop-actions .pr-savegroup { width: fit-content; }
 .pr-loop-actions .pr-savegroup button { background: transparent; color: var(--on-char-accent); border-color: var(--char-line); }
 @media (max-width: 640px) {

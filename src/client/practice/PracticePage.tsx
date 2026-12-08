@@ -335,6 +335,10 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             <h1>{passage?.name || title}</h1>
             {passage?.name && <p className="pr-session-source">{title}</p>}
             {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
+            {passage && s.video && <div className="pr-session-share">
+              <ShareButton key={passage.id} videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={passage}
+                actionLabel={isPoint(passage) ? 'current bookmark' : 'current loop'} />
+            </div>}
           </header>}
           <div className="pr-video">
             <div ref={s.hostRef} className={mirrored ? "pr-video-host mirrored" : "pr-video-host"} data-testid="video-host" />

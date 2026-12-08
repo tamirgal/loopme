@@ -797,3 +797,20 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-share-dialog footer { justify-content: flex-end; }
 .pr-share-dialog [role=status]:not(:empty) { margin-top: 10px; }
 .pr-share-dialog > input { width: 100%; }
+
+.pr-quick-share { position: relative; display: inline-flex; align-items: center; align-self: center; flex: none; margin-inline: 3px; border: 1px solid var(--panel-line); border-radius: 8px; }
+.pr .pr-quick-share .icon { flex-basis: 38px; width: 38px; height: 40px; min-height: 40px; border-radius: 7px 0 0 7px; }
+.pr .pr-share-more { display: grid; place-items: center; width: 28px; height: 40px; min-height: 40px; padding: 0; border: 0; border-inline-start: 1px solid var(--panel-line); border-radius: 0 7px 7px 0; background: transparent; color: var(--ink2); }
+.pr .pr-share-more:hover { background: var(--field-soft); color: var(--ink); }
+.pr-share-feedback:not(:empty) { position: absolute; z-index: 2; bottom: calc(100% + 3px); right: 0; padding: 4px 8px; white-space: nowrap; border-radius: 5px; background: var(--ink); color: var(--field); font-size: 12px; pointer-events: none; }
+@media (pointer: coarse) {
+  .pr .pr-quick-share .icon, .pr .pr-share-more { height: 44px; }
+  .pr .pr-share-more { width: 36px; }
+}
+
+.pr-session-share { margin-top: 10px; }
+.pr-session-share .pr-quick-share { margin: 0; border-color: var(--char-line); }
+.pr .pr-session-share button { background: transparent; color: var(--char-ink); }
+.pr .pr-quick-labeled { min-height: 40px; border: 0; border-radius: 7px 0 0 7px; }
+.pr .pr-session-share .pr-share-more { border-color: var(--char-line); }
+.pr .pr-session-share button:hover { background: var(--char-line); color: var(--char-ink); }

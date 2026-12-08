@@ -20,14 +20,67 @@ function videoPayload({ loops, ...video }: PracticeVideo, selected: string[]): B
     items: included.map(loop => ({ ...loop, videoId: video.videoId })) };
 }
 
-type Props = { videoId: string; video?: PracticeVideo; passage?: { id: string; name: string } };
+type Props = { videoId: string; actionLabel?: string; video?: PracticeVideo; passage?: { id: string; name: string } };
 
 export function ShareButton(props: Props) {
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const label = props.passage ? 'Share ' + props.passage.name : 'Share video';
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const { passage } = props;
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2200);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  async function quickShare(button: HTMLButtonElement) {
+    if (!passage || busy) return;
+    setBusy(true);
+    setCopied(false);
+    const surface = button.closest<HTMLElement>('.pr') ?? document.body;
+    async function makeLink(id: string) {
+      const record = props.video ?? await practiceApi.video(props.videoId);
+      if (!record.loops.some(loop => loop.id === id)) throw new Error('This passage was removed.');
+      return libraryLink(videoPayload(record, [id]), 'video');
+    }
+    try {
+      const link = makeLink(passage.id);
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title: passage.name, url: await link });
+      } else {
+        // Start the clipboard write during the click, while the link is being compressed.
+        if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+          await navigator.clipboard.write([new ClipboardItem({
+            'text/plain': link.then(url => new Blob([url], { type: 'text/plain' })),
+          })]);
+        } else {
+          const url = await link;
+          await navigator.clipboard.writeText(url);
+        }
+        setCopied(true);
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setHost(surface);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const moreLabel = 'Select more passages' + (passage ? ' with ' + passage.name : '');
+  const native = typeof navigator.share === 'function';
+  const quickLabel = (native ? 'Share ' : 'Copy link to ') + (props.actionLabel ?? passage?.name ?? 'video');
   return <>
-    <button type="button" className={'pr-share-button' + (props.passage ? ' icon' : '')} aria-label={label} title={label}
-      aria-haspopup="dialog" onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}><ShareIcon />{!props.passage && 'Share video'}</button>
+    {passage ? <span className="pr-quick-share" role="group" aria-label={'Sharing options for ' + passage.name}>
+      <button type="button" className={'pr-share-button ' + (props.actionLabel ? 'pr-quick-labeled' : 'icon')} aria-label={quickLabel} title={quickLabel}
+        aria-busy={busy} disabled={busy} onClick={e => void quickShare(e.currentTarget)}>
+        {copied ? <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg> : <ShareIcon />}{props.actionLabel && (native ? 'Share' : 'Copy link')}
+      </button>
+      <button type="button" className="pr-share-more" aria-label={moreLabel} title={moreLabel} aria-haspopup="dialog"
+        onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}>
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 6 5 5 5-5" /></svg>
+      </button>
+      <span className="pr-share-feedback" role="status">{copied && 'Link copied'}</span>
+    </span> : <button type="button" className="pr-share-button" aria-haspopup="dialog"
+      onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}><ShareIcon />Share video</button>}
     {host && createPortal(<ShareDialog {...props} close={() => setHost(null)} />, host)}
   </>;
 }

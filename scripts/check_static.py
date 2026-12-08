@@ -113,7 +113,12 @@ def check(browser, base, directory):
 
     check_last_editor(page)
     context.grant_permissions(["clipboard-read", "clipboard-write"])
-    page.get_by_role("button", name="Share Loop 1", exact=True).click()
+    page.evaluate("Object.defineProperty(navigator, 'share', {configurable: true, writable: true, value: undefined})")
+    page.get_by_role("button", name="Copy link to Loop 1", exact=True).click()
+    expect(page.get_by_role("status").filter(has_text="Link copied")).to_be_visible()
+    quick_url = page.evaluate("navigator.clipboard.readText()")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    rows.filter(has=page.get_by_role("button", name="Edit Loop 1", exact=True)).get_by_role("button", name="Select more passages with Loop 1", exact=True).click()
     sheet = page.get_by_role("dialog", name="Share video")
     boxes = sheet.get_by_role("checkbox")
     expect(sheet.locator("input:checked")).to_have_count(1)
@@ -132,7 +137,7 @@ def check(browser, base, directory):
         preview.close()
         return url
 
-    check_selection(1)
+    assert urlsplit(check_selection(1)).fragment == urlsplit(quick_url).fragment
     boxes.nth(1).check()
     check_selection(2)
     sheet.get_by_role("button", name="Select all").click()
@@ -150,7 +155,7 @@ def check(browser, base, directory):
     page.reload()
     expect(page.get_by_test_id("lib-search")).to_have_value("Cordy")
     expect(page.get_by_test_id("lib-row")).to_have_count(3)
-    page.get_by_role("button", name="Share Loop 1", exact=True).click()
+    page.get_by_role("button", name="Select more passages with Loop 1", exact=True).click()
     expect(sheet.locator("input:checked")).to_have_count(1)
     url = check_selection(1)
     page.evaluate("""() => {
@@ -163,11 +168,16 @@ def check(browser, base, directory):
     assert urlsplit(manual.input_value()).fragment == urlsplit(url).fragment
     # Reopen to discover the simulated device share sheet.
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="Share Loop 1", exact=True).click()
+    page.get_by_role("button", name="Select more passages with Loop 1", exact=True).click()
     sheet.get_by_role("button", name="Share…", exact=True).click()
     assert urlsplit(page.evaluate("window.testSharedUrl")).fragment == urlsplit(url).fragment
-    page.evaluate("delete navigator.clipboard.writeText")
     page.keyboard.press("Escape")
+    page.evaluate("window.testSharedUrl = null")
+    page.get_by_role("button", name="Share Loop 1", exact=True).click()
+    page.wait_for_function("window.testSharedUrl")
+    assert urlsplit(page.evaluate("window.testSharedUrl")).fragment == urlsplit(url).fragment
+    expect(sheet).to_have_count(0)
+    page.evaluate("delete navigator.clipboard.writeText")
     page.get_by_role("link", name="LoopMe home").click()
     page.go_back()
     expect(page.get_by_test_id("lib-search")).to_have_value("Cordy")

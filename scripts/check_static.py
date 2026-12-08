@@ -113,15 +113,61 @@ def check(browser, base, directory):
 
     check_last_editor(page)
     context.grant_permissions(["clipboard-read", "clipboard-write"])
-    page.get_by_role("button", name="Copy video loops link").click()
-    expect(page.get_by_role("status").filter(has_text="Link copied")).to_be_visible()
-    video_share = base + "#" + urlsplit(page.evaluate("navigator.clipboard.readText()")).fragment
+    page.get_by_role("button", name="Share Loop 1", exact=True).click()
+    sheet = page.get_by_role("dialog", name="Share video")
+    boxes = sheet.get_by_role("checkbox")
+    expect(sheet.locator("input:checked")).to_have_count(1)
+
+    def check_selection(count):
+        sheet.get_by_role("button", name="Copy link", exact=True).click()
+        expect(sheet.get_by_role("status")).to_have_text("Link copied")
+        url = base + "#" + urlsplit(page.evaluate("navigator.clipboard.readText()")).fragment
+        preview = context.new_page()
+        preview.goto(url)
+        expect(preview.get_by_text("Shared video", exact=True)).to_be_visible()
+        expect(preview.get_by_test_id("loop-row")).to_have_count(count)
+        if count == 1:
+            expect(preview.get_by_role("heading", name="Loop 1", exact=True)).to_be_visible()
+            expect(preview.get_by_text("soft attack", exact=True)).to_be_visible()
+        preview.close()
+        return url
+
+    check_selection(1)
+    boxes.nth(1).check()
+    check_selection(2)
+    sheet.get_by_role("button", name="Select all").click()
+    video_share = check_selection(3)
+    sheet.get_by_role("button", name="Clear all").click()
+    check_selection(0)
+    sheet.get_by_role("button", name="Close sharing").click()
+    page.get_by_role("button", name="Share video", exact=True).click()
+    expect(sheet.locator("input:checked")).to_have_count(3)
+    page.keyboard.press("Escape")
+    expect(sheet).to_have_count(0)
 
     library = base + "#/library?q=Cordy&sim=1"
     page.goto(library)
     page.reload()
     expect(page.get_by_test_id("lib-search")).to_have_value("Cordy")
     expect(page.get_by_test_id("lib-row")).to_have_count(3)
+    page.get_by_role("button", name="Share Loop 1", exact=True).click()
+    expect(sheet.locator("input:checked")).to_have_count(1)
+    url = check_selection(1)
+    page.evaluate("""() => {
+        navigator.clipboard.writeText = async () => { throw new Error('Permission denied'); };
+        navigator.share = async data => { window.testSharedUrl = data.url; };
+    }""")
+    sheet.get_by_role("button", name="Copy link", exact=True).click()
+    manual = sheet.get_by_label("Video share link")
+    expect(manual).to_be_visible()
+    assert urlsplit(manual.input_value()).fragment == urlsplit(url).fragment
+    # Reopen to discover the simulated device share sheet.
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Share Loop 1", exact=True).click()
+    sheet.get_by_role("button", name="Share…", exact=True).click()
+    assert urlsplit(page.evaluate("window.testSharedUrl")).fragment == urlsplit(url).fragment
+    page.evaluate("delete navigator.clipboard.writeText")
+    page.keyboard.press("Escape")
     page.get_by_role("link", name="LoopMe home").click()
     page.go_back()
     expect(page.get_by_test_id("lib-search")).to_have_value("Cordy")
@@ -174,13 +220,13 @@ def check(browser, base, directory):
     expect(phone.get_by_text("soft attack", exact=True)).to_be_visible()
     phone.get_by_role("button", name="Update my library").click()
     expect(phone.get_by_label("Version to save")).to_have_value("local")
-    phone.get_by_test_id("loop-row").first.get_by_role("button").click()
+    phone.get_by_test_id("loop-row").first.locator(".pr-loop-row").click()
     phone.get_by_role("link", name="LoopMe home").click()
     with phone.expect_download() as download:
         phone.get_by_role("button", name="Export file").click()
     before = json.loads(Path(download.value.path()).read_text())
     phone.goto(video_share)
-    phone.get_by_test_id("loop-row").last.get_by_role("button").click()
+    phone.get_by_test_id("loop-row").last.locator(".pr-loop-row").click()
     phone.get_by_role("link", name="LoopMe home").click()
     with phone.expect_download() as download:
         phone.get_by_role("button", name="Export file").click()
@@ -190,7 +236,7 @@ def check(browser, base, directory):
     guest = visitor.new_page()
     guest.goto(video_share)
     expect(guest.get_by_role("button", name="Add to my library")).to_be_visible()
-    guest.get_by_test_id("loop-row").first.get_by_role("button").click()
+    guest.get_by_test_id("loop-row").first.locator(".pr-loop-row").click()
     guest.get_by_role("link", name="LoopMe home").click()
     expect(guest.get_by_test_id("shelf-empty")).to_be_visible()
     guest.goto(video_share)

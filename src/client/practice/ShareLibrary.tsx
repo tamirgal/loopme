@@ -5,7 +5,7 @@ import { Brand } from './Brand';
 import { useThemeAttrs } from './theme';
 import { fmtTime, type PracticeVideo } from '../../shared/practice';
 
-export function CopyLibraryLink({ videoId }: { videoId?: string }) {
+export function CopyLibraryLink() {
   const [message, setMessage] = useState('');
   const [manual, setManual] = useState('');
   async function copy() {
@@ -13,15 +13,11 @@ export function CopyLibraryLink({ videoId }: { videoId?: string }) {
     setMessage('');
     try {
       const backup = await exportBackup();
-      if (videoId) {
-        backup.videos = backup.videos.filter(v => v.videoId === videoId);
-        backup.items = backup.items.filter(i => i.videoId === videoId);
-      }
       if (!backup.videos.length) { setMessage('Your library is empty.'); return; }
-      const link = await libraryLink(backup, videoId ? 'video' : 'library');
+      const link = await libraryLink(backup);
       try {
         await navigator.clipboard.writeText(link);
-        setMessage(videoId ? 'Link copied. Anyone with the link can practice these passages.' : 'Link copied. Open it on your other device to review the import.');
+        setMessage('Link copied. Open it on your other device to review the import.');
       } catch {
         setManual(link);
         setMessage('Select and copy the link below.');
@@ -29,7 +25,7 @@ export function CopyLibraryLink({ videoId }: { videoId?: string }) {
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Could not create the link.'); }
   }
   return <>
-    <button onClick={() => void copy()}>{videoId ? 'Copy video loops link' : 'Copy library link'}</button>
+    <button onClick={() => void copy()}>Copy library link</button>
     <p className="pr-fine">Anyone with the link can read the included loops, bookmarks and notes.</p>
     {message && <p role="status">{message}</p>}
     {manual && <input aria-label="Library share link" readOnly value={manual} onFocus={e => e.target.select()} />}

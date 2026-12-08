@@ -25,7 +25,7 @@ The [loopme-loop skill](.agents/skills/loopme-loop/SKILL.md) uses the open Agent
 
 ## Take your loops to your phone
 
-Use **Copy video loops link** to send someone a lesson. The link opens a player where they can practice the shared loops and bookmarks immediately. **Add to my library** saves a new video. **Update my library** merges new passages into an existing video and lets them choose how to handle conflicting edits.
+Choose the share icon beside a loop or bookmark in the player or library to send that passage. Choose **Share video** in the player to start with all passages selected. Check the ones you want, or choose **Clear all** to send the video alone. Use **Copy link** or the device’s share sheet when available. The link opens a player where they can practice the shared loops and bookmarks immediately. **Add to my library** saves a new video. **Update my library** merges new passages into an existing video and lets them choose how to handle conflicting edits.
 
 To transfer your whole library, choose **Copy library link** in **Share & backup**. The recipient can review the import before saving it. Reopening the same snapshot skips passages already saved.
 

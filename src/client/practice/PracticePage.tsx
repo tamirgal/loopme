@@ -1,5 +1,6 @@
 import { Brand } from './Brand';
-import { CopyLibraryLink, SharedLibrary } from './ShareLibrary';
+import { ShareButton } from './ShareVideo';
+import { SharedLibrary } from './ShareLibrary';
 import { BackupControls } from './BackupControls';
 import { namespace, routeSearch } from '../../shared/deployment';
 import './practice.css';
@@ -450,6 +451,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
               <button className="pr-passages-toggle" aria-expanded={showPassages} aria-controls="pr-passages" onClick={() => setShowPassages(!showPassages)}>
                 Loops and bookmarks ({s.loops.length}) <span aria-hidden="true">{showPassages ? '▴' : '▾'}</span>
               </button>
+              {s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
             </div>
             <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
               {!snapshot && <><TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
@@ -463,6 +465,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
               <ul className="pr-loops" data-testid="loops-list">
                 {ordered.map((l) => (
                   <LoopRow readOnly={!!snapshot} key={l.id} loop={l} slot={slotOf(l)} active={currentId === l.id} editing={s.editingId === l.id} flash={s.flashId === l.id}
+                    share={s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={l} />}
                     onSelect={() => s.recall(l, !!snapshot)} onEdit={(patch, immediate) => s.editLoop(l.id, patch, immediate)} onFlush={() => s.flushLoop(l.id)}
                     onTime={(which, text) => s.editLoopTime(l.id, which, text)}
                     artist={artist} onArtist={s.setArtist} onTag={(t) => navigate(libraryLinkFor({ tags: [t] }))} vocab={vocab} videoTags={videoTags} artistHints={artistSuggestions(lib, '', 40)}
@@ -470,7 +473,6 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                     onDelete={() => { if (!l.notes.trim() || confirm(`Delete “${l.name}” and its note?`)) s.deleteLoop(l.id); }} />
                 ))}
               </ul>
-              {!snapshot && s.loops.length > 0 && <div><CopyLibraryLink videoId={videoId} /></div>}
             </div>
           </section>
         </aside>}
@@ -485,8 +487,8 @@ const posRound = (ms: number) => Math.round(ms);
  * name, typed start/end, and the note ("Add a note…" when empty). Edits live in the session state, so closing or switching the
  * editor never loses a note.
  */
-function LoopRow({ readOnly, loop, slot, active, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
-  readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
+function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
+  share: React.ReactNode; readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
   artist: string; onArtist: (a: string) => void; onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[]; artistHints: string[];
   onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[] }, immediate?: boolean) => void; onFlush: () => void;
   onTime: (which: 'start' | 'end', text: string) => string | null; onToggleEdit: () => void; onDelete: () => void;
@@ -525,6 +527,7 @@ function LoopRow({ readOnly, loop, slot, active, editing, flash, onSelect, onEdi
           <span className="pr-loop-dur">{point ? 'point' : `${(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)}s`}</span>
         </span>
       </button>
+      {share}
       {!readOnly && <button className="pr-loop-edit" onClick={onToggleEdit} aria-expanded={editing} data-testid="loop-edit-toggle"
         aria-label={`${editing ? 'Close editor for' : 'Edit'} ${loop.name}`} title={editing ? 'Close the editor' : 'Edit name, times and note'}>
         {editing ? 'Done' : 'Edit'}</button>}

@@ -1,3 +1,4 @@
+import { ShareButton } from './ShareVideo';
 import { Brand } from './Brand';
 import { namespace, routeSearch } from '../../shared/deployment';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
@@ -269,7 +270,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
               const note = noteContext(e.notes, terms);
               return (
                 <li key={e.key} data-playback={active ? playback : undefined} className={`pr-lrow${active ? ' active' : ''}${e.kind === 'point' ? ' point' : ''}`} data-testid="lib-row">
-                  <button type="button" className="pr-lrow-main" data-row data-key={e.key} tabIndex={e.key === anchor ? 0 : -1} aria-current={active ? 'true' : undefined}
+                  <div className="pr-library-share-row"><button type="button" className="pr-lrow-main" data-row data-key={e.key} tabIndex={e.key === anchor ? 0 : -1} aria-current={active ? 'true' : undefined}
                     onClick={(ev) => { play(e); ev.currentTarget.focus(); }}>
                     <span className="pr-lrow-name"><span className="pr-kind" aria-hidden="true">{e.kind === 'point' ? '⚑' : '↻'}</span> {e.name}
                       {active && <span className={`pr-badge ${playback}`}>{PLAYBACK_LABEL[playback]}</span>}</span>
@@ -283,6 +284,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                     </span>
                     {note && <span className="pr-lrow-note">{note}</span>}
                   </button>
+                  <ShareButton videoId={e.videoId} passage={{ id: e.loopId, name: e.name }} /></div>
                   {e.tags.length > 0 && (
                     <div className="pr-tagrow pr-lrow-tags">{e.tags.map((t) => (
                       <button type="button" key={t} className={`pr-tag${tags.includes(t) ? ' on' : ''}${(e.videoTags ?? []).includes(t) && !(e.ownTags ?? []).includes(t) ? ' inh' : ''}`} aria-pressed={tags.includes(t)} onClick={() => toggleTag(t)}

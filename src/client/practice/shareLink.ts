@@ -5,7 +5,7 @@ declare const __VIDEO_PREVIEW_PAGES__: string[];
 
 const linkLimit = 8000;
 const byteLimit = 256 * 1024;
-const tooLarge = 'This library is too large for a share link. Share one video or use Export file.';
+const tooLarge = 'This link is too large. Select fewer passages or use Export file.';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function packId(id: string) {

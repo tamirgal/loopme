@@ -776,3 +776,24 @@ html:has(.pr) { background: var(--paper-root); }
   font-size: clamp(22px, 2.3vw, 32px); line-height: 1.1; letter-spacing: -.04em;
 }
 .pr-player[data-theme="studio"]:not(.embedded) .pr-stage { border: 1px solid var(--panel-line); }
+
+.pr .pr-share-button, .pr-share-dialog footer button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.pr .pr-share-button.icon, .pr .pr-share-close { align-self: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; color: var(--ink2); border-color: transparent; background: transparent; }
+.pr .pr-share-button.icon:hover, .pr .pr-share-close:hover { color: var(--ink); background: var(--field-soft); border-color: var(--panel-line); }
+.pr-library-share-row { display: flex; align-items: center; }
+.pr-library-share-row .pr-lrow-main { min-width: 0; flex: 1; }
+.pr-share-dialog { box-sizing: border-box; width: min(26rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 20px; background: var(--field); color: var(--ink); border: 1px solid var(--panel-line); border-radius: 14px; text-align: start; }
+.pr-share-dialog::backdrop { background: rgb(12 17 20 / 55%); }
+.pr-share-dialog header, .pr-share-count, .pr-share-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pr-share-dialog h2 { margin: 0; font-size: 1.4rem; }
+.pr .pr-share-close { font-size: 24px; }
+.pr-share-source { margin: 0 0 16px; color: var(--ink2); overflow-wrap: anywhere; }
+.pr-share-options { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--panel-line); }
+.pr-share-options label { display: flex; gap: 12px; align-items: center; padding: 8px 4px; min-height: 44px; cursor: pointer; }
+.pr-share-options label:hover { background: var(--field-soft); }
+.pr-share-options input { width: 18px; height: 18px; flex: none; accent-color: var(--time); }
+.pr-share-options strong, .pr-share-options small { display: block; overflow-wrap: anywhere; }
+.pr-share-options small { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.pr-share-dialog footer { justify-content: flex-end; }
+.pr-share-dialog [role=status]:not(:empty) { margin-top: 10px; }
+.pr-share-dialog > input { width: 100%; }

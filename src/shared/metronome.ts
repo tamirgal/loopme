@@ -41,6 +41,7 @@ const int = (v: unknown, lo: number, hi: number, d: number): number => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d;
 };
 export const clampBpm = (v: number) => int(v, MIN_BPM, MAX_BPM, DEFAULT_SETTINGS.bpm);
+export const suggestedTrainerTarget = (bpm: number) => clampBpm(bpm + 30);
 
 /** A bar of `n` beats with the accent pattern kept where it still fits; new beats are unaccented. */
 export function resizeAccents(accents: boolean[], n: number): boolean[] {

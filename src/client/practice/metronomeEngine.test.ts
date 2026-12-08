@@ -51,6 +51,24 @@ describe('MetronomeEngine — explicit start only', () => {
     expect(engine.getSnapshot().running).toBe(false);
     expect(created.ctx).toBe(0); expect(osc).toHaveLength(0); expect(pause).not.toHaveBeenCalled();
   });
+  it('raises the target only when the starting tempo increases above it', () => {
+    const { engine } = rig();
+    engine.update({ bpm: 150 });
+    expect(engine.getSnapshot().settings.trainer.target).toBe(180);
+    engine.update({ trainer: { ...engine.getSnapshot().settings.trainer, target: 195 } });
+    engine.update({ volume: 0.2 });
+    expect(engine.getSnapshot().settings.trainer.target).toBe(195);
+    engine.nudge(-1);
+    expect(engine.getSnapshot().settings.trainer.target).toBe(195);
+    engine.update({ bpm: 165 });
+    expect(engine.getSnapshot().settings.trainer.target).toBe(195);
+    engine.update({ bpm: 195 });
+    expect(engine.getSnapshot().settings.trainer.target).toBe(195);
+    engine.nudge(1);
+    expect(engine.getSnapshot().settings.trainer.target).toBe(226);
+    engine.update({ bpm: 290 });
+    expect(engine.getSnapshot().settings.trainer.target).toBe(300);
+  });
   it('a new visit never auto-starts, but restores the saved settings (start tempo included)', () => {
     const a = rig();
     a.engine.update({ bpm: 77, beats: 3, trainer: { enabled: true, step: 7, everyBars: 2, target: 99 } });

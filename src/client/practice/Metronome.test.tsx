@@ -117,6 +117,20 @@ describe('metronome control — explicit start only', () => {
     fireEvent.click(screen.getByTestId('metronome-minus')); expect(metronome.getSnapshot().settings.bpm).toBe(137);
     expect(contexts).toBe(0);
   });
+  it('sets a fresh target each time the speed trainer is enabled', () => {
+    metronome.update({ bpm: 100, trainer: { ...DEFAULT_SETTINGS.trainer, enabled: false, target: 180 } });
+    render(<MetronomeControl />); openPanel();
+    const toggle = screen.getByTestId('metronome-trainer');
+    fireEvent.click(toggle);
+    const target = screen.getByTestId('trainer-target') as HTMLInputElement;
+    expect(target.value).toBe('130');
+    fireEvent.change(target, { target: { value: '155' } });
+    fireEvent.blur(target);
+    fireEvent.click(toggle);
+    expect(metronome.getSnapshot().settings.trainer.target).toBe(155);
+    fireEvent.click(toggle);
+    expect((screen.getByTestId('trainer-target') as HTMLInputElement).value).toBe('130');
+  });
   it('speed trainer: fields appear when enabled, validate (positive), persist, and the start tempo stays distinct while running', () => {
     render(<MetronomeControl />); openPanel();
     expect(screen.queryByTestId('trainer-step')).toBeNull();

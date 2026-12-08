@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import {
-  METRONOME_KEY, MetronomeCore, clampBpm, parseSettings, resizeAccents, sanitizeSettings, tapTempo, visibleBeat,
+  METRONOME_KEY, MetronomeCore, clampBpm, parseSettings, resizeAccents, sanitizeSettings, suggestedTrainerTarget, tapTempo, visibleBeat,
   type BeatEvent, type MetronomeSettings,
 } from '../../shared/metronome';
 
@@ -110,8 +110,11 @@ export class MetronomeEngine {
     const merged = { ...cur, ...patch, trainer: { ...cur.trainer, ...(patch.trainer ?? {}) } };
     if (patch.beats !== undefined && patch.accents === undefined) merged.accents = resizeAccents(cur.accents, Math.round(patch.beats));
     const settings = sanitizeSettings(merged);
-    this.deps.write(JSON.stringify(settings));
     const bpmChanged = settings.bpm !== cur.bpm;
+    if (patch.trainer?.target === undefined && settings.bpm > cur.bpm && settings.bpm > settings.trainer.target) {
+      settings.trainer.target = suggestedTrainerTarget(settings.bpm);
+    }
+    this.deps.write(JSON.stringify(settings));
     if (this.snap.running && bpmChanged) this.core.setBpm(settings.bpm);
     this.master?.gain.setTargetAtTime(settings.volume ** 2, this.ctx?.currentTime ?? 0, 0.01);
     this.set({ settings, ...(bpmChanged && !this.snap.running ? { bpm: settings.bpm } : {}) });

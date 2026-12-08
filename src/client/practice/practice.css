@@ -940,3 +940,18 @@ html:has(.pr) { background: var(--paper-root); }
 .drive-recovery-bulk { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .drive-recovery-bulk label { min-width: 0; }
 .drive-recovery > button { justify-self: start; }
+.pr-continue-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
+.pr-home .pr-continue-head #pr-shelf-h { margin:0; }
+.pr-home .pr-my-lists { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 12px; border:1px solid var(--panel-line); border-radius:8px; color:var(--time); font-weight:650; text-decoration:none; }
+.pr-home .pr-my-lists:hover, .pr-home .pr-my-lists:focus-visible { border-color:var(--time); background:var(--field-soft); }
+
+.pr-brand-nav { display:flex; align-items:center; gap:12px; }
+.pr .pr-brand-nav { flex:none; }
+.pr a.loopme-back, .demo-nav a.loopme-back {
+  display:inline-grid; place-items:center; flex:none; box-sizing:border-box;
+  width:44px; height:44px; padding:0; border:0; border-radius:50%; color:inherit;
+  background:color-mix(in srgb, currentColor 8%, transparent); text-decoration:none;
+}
+.pr a.loopme-back:hover, .demo-nav a.loopme-back:hover { background:color-mix(in srgb, currentColor 16%, transparent); }
+.pr a.loopme-back:focus-visible, .demo-nav a.loopme-back:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+@media(max-width:640px) { .pr-brand-nav {gap:8px} }

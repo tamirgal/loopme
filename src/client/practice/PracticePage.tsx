@@ -1,4 +1,5 @@
 import { DriveControl } from './drive/DriveControl';
+import { PracticeLists } from './PracticeLists';
 import { Brand } from './Brand';
 import { ShareButton } from './ShareVideo';
 import { SharedLibrary } from './ShareLibrary';
@@ -29,6 +30,8 @@ export function PracticePage({ videoId, navigate, route }: { route?: string; vid
   // One metronome for the whole Practice area: it survives moving between landing/player/library (this component stays mounted)
   // and is stopped and released the moment the user leaves Practice (or closes the tab).
   useEffect(() => { const bye = () => metronome.dispose(); window.addEventListener('pagehide', bye); return () => { window.removeEventListener('pagehide', bye); bye(); }; }, []);
+  if (route?.startsWith('#/assignment/')) return <PracticeLists key={route} route={route}/>;
+  if (route && /^#\/lists(?:[/?]|$)/.test(route)) return <PracticeLists key={route} route={route}/>;
   if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
   if (videoId === LIBRARY_ID) return <Library key={route} navigate={navigate} Player={PlayerView} />;   // `library` is not an 11-character video id, so it can never collide with one
   return videoId ? <PlayerView key={route ?? videoId} videoId={videoId} navigate={navigate} /> : <Landing navigate={navigate} />;
@@ -115,7 +118,15 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
       </section>
       <div className="pr-home-workspace">
       <section className={shelf?.length ? "pr-recent populated" : "pr-recent"} aria-labelledby="pr-shelf-h">
-        <h2 id="pr-shelf-h">Continue practicing</h2>
+        <div className="pr-continue-head">
+          <h2 id="pr-shelf-h">Continue practicing</h2>
+          <a className="pr-my-lists" href="#/lists">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 5h17M3 11h10M3 17h7m6-5 6 4-6 4z"/>
+            </svg>
+            My lists
+          </a>
+        </div>
         {shelf === null && <p className="pr-fine">Loading…</p>}
         {shelfError && <p className="pr-error" role="alert">Could not load your shelf: {shelfError}</p>}
         {shelf && shelf.length === 0 && !shelfError && <p className="pr-fine" data-testid="shelf-empty">Nothing yet — videos you practice show up here with your place, speed and last loop.</p>}
@@ -344,6 +355,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             {passage?.name && <p className="pr-session-source">{title}</p>}
             {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
             {passage && s.video && <div className="pr-session-share">
+              {!snapshot && !passage.id.startsWith('tmp-') && !isPoint(passage) && <a href={'#/lists?add='+encodeURIComponent(videoId+':'+passage.id)}>Add to list</a>}
               <ShareButton key={passage.id} videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={passage}
                 actionLabel={isPoint(passage) ? 'current bookmark' : 'current loop'} />
             </div>}

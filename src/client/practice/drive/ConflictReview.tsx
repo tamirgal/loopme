@@ -1,3 +1,4 @@
+import { BackLink } from '../BackLink';
 import { useEffect, useState } from 'react';
 import { useThemeAttrs, useThemeRoot } from '../theme';
 import { DriveControl } from './DriveControl';
@@ -138,7 +139,7 @@ export function ConflictReview({
   return (
     <main className="pr drive-review" {...theme}>
       <header>
-        <a href={returnTo}>← Back to LoopMe</a>
+        <BackLink fallback={returnTo}/>
         <DriveControl />
       </header>
       <h1>{preview ? 'Preview decisions' : 'Review sync changes'}</h1>

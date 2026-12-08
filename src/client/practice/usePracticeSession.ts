@@ -320,7 +320,7 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     setLoops((l) => l.map((x) => (x.id === tmpId ? reconcileCreated(saved, x) : x)));
     setEditingId((cur) => (cur === tmpId ? saved.id : cur));
     setSelectedId((cur) => (cur === tmpId ? saved.id : cur));
-    flash(`${kind === 'loop' ? 'Saved loop' : 'Bookmarked'} “${optimistic.name}” at ${fmtTime(startMs, true)} — press Edit on its row to rename it or add a note`);
+    flash(`${kind === 'loop' ? 'Saved loop' : 'Bookmarked'} “${optimistic.name}” at ${fmtTime(startMs, true)} — tap its name to rename it, or Edit to add a note`);
     setFlashId(saved.id);
     return saved.id;
   }, [sync]);

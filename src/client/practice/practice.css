@@ -118,7 +118,14 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-loop.editing .pr-loop-edit { background: var(--edit); color: var(--edit-ink); border-color: var(--edit); }
 .pr-loop.flash { animation: pr-flash 1.4s ease-out; }
 @keyframes pr-flash { from { background: var(--amber-soft); } }
-.pr .pr-loop-row { flex: 1; min-width: 0; width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; text-align: left; background: transparent; border: 0; padding: 4px 8px; min-height: 40px; border-radius: 8px; }
+.pr-loop-summary { position: relative; flex: 1; min-width: 0; width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; text-align: left; background: transparent; border: 0; padding: 4px 8px; min-height: 40px; border-radius: 8px; }
+.pr .pr-loop-row, .pr .pr-rename { background: transparent; border: 0; padding: 0; min-height: 24px; text-align: left; color: inherit; font: inherit; }
+.pr-loop-row::before { content: ''; position: absolute; inset: 0; border-radius: 8px; }
+.pr .pr-rename, .pr-inline-name { position: relative; z-index: 1; }
+.pr .pr-rename { overflow-wrap: anywhere; }
+.pr-rename svg { color: var(--ink2); }
+.pr .pr-rename:hover { text-decoration: underline; }
+.pr-inline-name { width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--time); border-radius: 4px; padding: 3px; }
 .pr-slot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--amber-soft); border: 1px solid var(--amber); font-weight: 800; font-size: 12px; }
 .pr-loop-title { font-weight: 700; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }   /* the name is the primary line: wraps, never truncates */
 .pr-loop-meta { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
@@ -128,8 +135,8 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-loop { container-type: inline-size; }
 /* Respond to the ROW's own width (a narrow sidebar), not the viewport: when cramped, range + duration share a second line. */
 @container (max-width: 440px) {
-  .pr .pr-loop-row { grid-template-columns: 28px minmax(0, 1fr); row-gap: 2px; }
-  .pr-loop-meta { grid-column: 2; grid-row: 2; }
+  .pr-loop-summary { grid-template-columns: 28px minmax(0, 1fr); row-gap: 2px; }
+  .pr-loop-row { grid-column: 2; grid-row: 2; }
 }
 .pr-loop-dur { font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .pr-loop-editor { display: grid; gap: 8px; padding: 4px 10px 10px; border-top: 1px dashed var(--panel-line); }

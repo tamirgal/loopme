@@ -490,6 +490,29 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
 }
 const posRound = (ms: number) => Math.round(ms);
 
+function InlinePassageName({ name, save }: { name: string; save: (name: string) => void }) {
+  const [renaming, setRenaming] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (!renaming) return <button type="button" className="pr-rename" ref={trigger}
+    aria-label={`Rename ${name}`} title="Rename passage" onClick={() => setRenaming(true)}>
+    {name} <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+      <path d="m3 10 7.8-7.8 3 3L6 13l-3.8.8zM9 4l3 3" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  </button>;
+  return <input autoFocus className="pr-inline-name" aria-label="Passage name" defaultValue={name} maxLength={120}
+    onFocus={e => e.currentTarget.select()} onBlur={e => {
+      const next = e.currentTarget.value.trim();
+      if (next && next !== name) save(next);
+      setRenaming(false);
+    }} onKeyDown={e => {
+      if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') e.currentTarget.value = name;
+      e.currentTarget.blur();
+      requestAnimationFrame(() => trigger.current?.focus());
+    }} />;
+}
+
 /**
  * One loop: a dense summary row (index · name · start→end · duration). Only the loop being EDITED opens its editor —
  * name, typed start/end, and the note ("Add a note…" when empty). Edits live in the session state, so closing or switching the
@@ -522,19 +545,23 @@ function LoopRow({ share, readOnly, loop, slot, active, editing, flash, onSelect
   return (
     <li ref={li} className={`pr-loop${point ? ' point' : ''}${active ? ' active' : ''}${editing ? ' editing' : ''}${flash ? ' flash' : ''}`} data-testid="loop-row">
       <div className="pr-loop-head">
+      <div className="pr-loop-summary">
+        <span className="pr-slot" aria-hidden="true">{slot <= 9 ? slot : '·'}</span>
+        <span className="pr-loop-title"><span className="pr-kind" aria-hidden="true">{point ? '⚑' : '↻'}</span>{' '}
+          {readOnly ? loop.name : <InlinePassageName name={loop.name} save={value => { onEdit({ name: value }); onFlush(); }} />}
+        </span>
       <button className="pr-loop-row" onClick={onSelect} aria-current={active ? 'true' : undefined}
         aria-label={point
           ? `Bookmark ${loop.name} at ${fmtTime(loop.startMs, true)}${slot <= 9 ? `, key ${slot}` : ''}`
           : `Loop ${loop.name}, ${fmtTime(loop.startMs, true)} to ${fmtTime(loop.endMs as number, true)}, ${(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)} seconds${slot <= 9 ? `, key ${slot}` : ''}`}
         title={point ? 'Go to this bookmark' : 'Loop this range'}>
-        <span className="pr-slot">{slot <= 9 ? slot : '·'}</span>
-        <span className="pr-loop-title"><span className="pr-kind" aria-hidden="true">{point ? '⚑' : '↻'}</span> {loop.name}</span>
         <span className="pr-loop-meta">
           <span className="pr-loop-times" data-kind={point ? 'point' : 'loop'}>
             <span className="pr-time">{fmtTime(loop.startMs, true)}</span>{!point && <>–<span className="pr-time">{fmtTime(loop.endMs as number, true)}</span></>}</span>
           <span className="pr-loop-dur">{point ? 'point' : `${(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)}s`}</span>
         </span>
       </button>
+      </div>
       {share}
       {!readOnly && <button className="pr-loop-edit" onClick={onToggleEdit} aria-expanded={editing} data-testid="loop-edit-toggle"
         aria-label={`${editing ? 'Close editor for' : 'Edit'} ${loop.name}`} title={editing ? 'Close the editor' : 'Edit name, times and note'}>

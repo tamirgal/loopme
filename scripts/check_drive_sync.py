@@ -80,23 +80,40 @@ class Drive:
         raise AssertionError((req.method, req.url))
 
 
+def settings(page):
+    if not page.get_by_role("dialog", name="Google Drive sync").is_visible():
+        page.get_by_role("button", name="Google Drive settings", exact=False).click()
+
+
+def close_settings(page):
+    page.get_by_role("button", name="Close sync settings").click()
+
+
 def connect(page, reconnect=False, conflict=False):
+    if reconnect:
+        settings(page)
+    else:
+        page.get_by_role("button", name="Google Drive sync settings", exact=True).click()
     page.get_by_role("button", name="Reconnect Google Drive" if reconnect else "Connect Google Drive").click()
-    page.get_by_role("button", name="Choose Google account").click()
-    status = "Drive edits need review" if conflict else "Synced with Google Drive"
-    expect(page.get_by_text(status, exact=True)).to_be_visible()
+    if not reconnect:
+        page.get_by_role("button", name="Connect library").click()
+    status = "Review edits" if conflict else "Synced with Google Drive"
+    expect(page.get_by_role("dialog").get_by_text(status, exact=True)).to_be_visible()
+    close_settings(page)
 
 
 def run(browser, url):
     mock = Drive()
     contexts = []
     errors = []
+    google_requests = []
     def client(width):
         ctx = browser.new_context(viewport={"width": width, "height": 840})
         contexts.append(ctx)
         ctx.route("https://accounts.google.com/gsi/client", lambda r: r.fulfill(content_type="application/javascript", body=GIS))
         ctx.route("https://www.googleapis.com/**", mock.handle)
         page = ctx.new_page()
+        page.on("request", lambda request: google_requests.append(request.url) if urlsplit(request.url).hostname in ("accounts.google.com", "www.googleapis.com") else None)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("dialog", lambda dialog: dialog.accept())
         page.goto(url+"#/")
@@ -106,17 +123,27 @@ def run(browser, url):
         laptop.goto(url+"#/video/aaaaaaaaaaa?sim=1")
         laptop.get_by_test_id("save-loop").click()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(1)
+        expect(laptop.locator(".drive-indicator")).to_have_count(0)
+        laptop.goto(url+"#/")
+        assert not google_requests, google_requests
+        entry = laptop.get_by_role("button", name="Google Drive sync settings")
+        entry.click()
+        laptop.keyboard.press("Escape")
+        expect(laptop.get_by_role("dialog")).to_have_count(0)
+        expect(entry).to_be_focused()
         connect(laptop)
         assert mock.uploads == 1
         phone = client(390)
-        phone.goto(url+"#/library")
         connect(phone)
+        phone.goto(url+"#/library")
         expect(phone.locator("[data-row]")).to_have_count(1)
+        settings(phone)
         phone.get_by_role("button", name="Disconnect Google Drive on this device").click()
-        expect(phone.get_by_text("Google Drive sync is off on this device")).to_be_visible()
+        close_settings(phone)
+        expect(phone.get_by_role("button",name="Sync off · Google Drive settings")).to_be_visible()
         phone.reload()
-        expect(phone.get_by_text("Google Drive sync is off on this device")).to_be_visible()
-        expect(phone.get_by_role("button", name="Reconnect Google Drive")).to_be_in_viewport()
+        expect(phone.get_by_role("button",name="Sync off · Google Drive settings")).to_be_visible()
+        expect(phone.get_by_role("button", name="Sync off · Google Drive settings")).to_be_in_viewport()
         laptop.goto(url+"#/video/bbbbbbbbbbb?sim=1")
         laptop.get_by_test_id("save-loop").click()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(1)
@@ -126,13 +153,15 @@ def run(browser, url):
                 break
             laptop.wait_for_timeout(100)
         assert mock.uploads >= 2, "Automatic upload did not run"
-        expect(laptop.get_by_text("Synced with Google Drive", exact=True)).to_be_visible()
+        expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
         expect(phone.locator("[data-row]")).to_have_count(1)
         connect(phone, reconnect=True)
         expect(phone.locator("[data-row]")).to_have_count(2)
         phone.reload()
-        expect(phone.get_by_text("Google Drive sync paused", exact=True)).to_be_visible()
+        expect(phone.get_by_role("button",name="Sync paused · Google Drive settings")).to_be_visible()
+        settings(phone)
         expect(phone.get_by_role("button", name="Disconnect Google Drive on this device")).to_be_visible()
+        close_settings(phone)
         expect(phone.locator("[data-row]")).to_have_count(2)
         # Edit the same note independently through each player's normal controls.
         def edit_note(page, text):
@@ -145,9 +174,11 @@ def run(browser, url):
             page.get_by_test_id("loop-edit-toggle").click()
         edit_note(phone, "Use the slide")
         edit_note(laptop, "Use the hammer-on")
+        settings(laptop)
         laptop.get_by_role("button", name="Sync now").click()
-        expect(laptop.get_by_text("Synced with Google Drive", exact=True)).to_be_visible()
+        expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
         connect(phone, reconnect=True, conflict=True)
+        settings(phone)
         phone.get_by_role("button", name="Review changes (1)").click()
         expect(phone.get_by_role("button", name="Use the slide", exact=True)).to_be_visible()
         expect(phone.get_by_role("button", name="Use the hammer-on", exact=True)).to_be_visible()
@@ -156,15 +187,18 @@ def run(browser, url):
         # Foreground polling must also deliver incoming changes without a manual sync.
         expect(laptop.get_by_test_id("loop-row")).to_have_count(2, timeout=25000)
         mock.failure = (403, "storageQuotaExceeded")
+        settings(laptop)
         laptop.get_by_role("button", name="Sync now").click()
         expect(laptop.get_by_role("alert").filter(has_text="Google Drive is full")).to_be_visible()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(2)
+        settings(laptop)
         laptop.get_by_role("button", name="Sync now").click()
-        expect(laptop.get_by_text("Synced with Google Drive", exact=True)).to_be_visible()
+        expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
         mock.failure = (401, "authError")
+        settings(laptop)
         laptop.get_by_role("button", name="Sync now").click()
         expect(laptop.get_by_role("button", name="Reconnect Google Drive")).to_be_visible()
-        expect(laptop.get_by_text("Google Drive sync paused", exact=True)).to_be_visible()
+        expect(laptop.get_by_role("dialog").get_by_text("Sync paused", exact=True)).to_be_visible()
         assert not errors, errors
     finally:
         for ctx in contexts:

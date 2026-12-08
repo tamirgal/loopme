@@ -1,3 +1,4 @@
+import { DriveControl } from './drive/DriveControl';
 import { useRef, useState } from 'react';
 import { exportBackup, importBackupFile } from './api';
 
@@ -21,7 +22,7 @@ export function BackupControls({ onRestore }: { onRestore: () => void }) {
     if (result) onRestore();
   }
   return <section className="pr-backup" aria-labelledby="pr-backup-h"><h2 id="pr-backup-h">Share &amp; backup</h2>
-    {import.meta.env.VITE_GOOGLE_CLIENT_ID && <button onClick={() => document.getElementById('drive-sync')?.focus()}>Google Drive sync settings</button>}
+    <DriveControl backup />
     <div className="pr-share-link"><CopyLibraryLink /></div>
     <div className="pr-backup-files">
     <button onClick={() => void download().catch(fail)}>Export file</button>{' '}

@@ -1,3 +1,4 @@
+import { DriveControl } from './drive/DriveControl';
 import { Brand } from './Brand';
 import { ShareButton } from './ShareVideo';
 import { SharedLibrary } from './ShareLibrary';
@@ -88,7 +89,7 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
 
         <Brand home />
         <span className="pr-spacer" />
-        <div className="pr-tools"><MetronomeControl /><ThemePicker /></div>
+        <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
       </header>
       <section className="pr-intro" aria-labelledby="pr-intro-title">
         <div><h2 id="pr-intro-title">One more time, at your tempo.</h2>
@@ -303,7 +304,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
     </span>
   );
   if (s.loadError) return (
-    <main className="pr" {...themeAttrs}><header className="pr-top"><Brand /><span className="pr-spacer" /><div className="pr-tools"><MetronomeControl /><ThemePicker /></div></header>
+    <main className="pr" {...themeAttrs}><header className="pr-top"><Brand /><span className="pr-spacer" /><div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div></header>
       <p className="pr-error" role="alert">Could not open this video: {s.loadError}</p></main>
   );
 
@@ -326,7 +327,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
         <span className="pr-spacer" />
         {!snapshot && <a className="pr-yt" href={libHref} data-testid="to-library" onClick={(e) => { e.preventDefault(); navigate(libHref); }}>Loop library →</a>}
         <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">Open on YouTube ↗</a>
-        <div className="pr-tools"><MetronomeControl /><ThemePicker /></div>
+        <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
       </header>
       )}
       {shareActions}

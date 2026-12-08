@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { CloudMark, DriveContext } from './DriveControl';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { driveStore, exportBackup } from '../api';
 import { namespace } from '../../../shared/deployment';
 import { bind, resolve, runSync, type SyncState } from './engine';
@@ -29,7 +30,15 @@ interface Session {
   expires: number;
 }
 
-export function DriveBar() {
+export function DriveBar({ children }: { children: ReactNode }) {
+  const panel = useRef<HTMLDialogElement>(null);
+  const approval = useRef<((ok: boolean) => void) | null>(null);
+  const [preview, setPreview] = useState<{
+    email: string;
+    videos: number;
+    items: number;
+    existing: boolean;
+  } | null>(null);
   const [state, setState] = useState<SyncState>();
   const [stage, setStage] = useState<'closed' | 'loading' | 'ready' | 'connecting'>('closed');
   const [message, setMessage] = useState(''),
@@ -43,8 +52,11 @@ export function DriveBar() {
   const retryAt = useRef(0),
     failures = useRef(0),
     paused = useRef(false);
+  const linked = useRef(false);
+  const googleReady = useRef(false);
   const refresh = useCallback(async () => {
     const s = await store.state();
+    linked.current = !!s;
     setState(s);
     if (s) {
       const local = await exportBackup();
@@ -57,6 +69,8 @@ export function DriveBar() {
     }
   }, []);
   const stop = () => {
+    approval.current?.(false);
+    approval.current = null;
     session.current?.controller.abort();
     session.current = null;
     signing.current?.abort();
@@ -70,7 +84,8 @@ export function DriveBar() {
       setMessage('Reconnect Google Drive.');
       return;
     }
-    if (!navigator.onLine || document.hidden || paused.current || Date.now() < retryAt.current) return;
+    if (!navigator.onLine || document.hidden || paused.current || Date.now() < retryAt.current)
+      return;
     running.current = true;
     setBusy(true);
     try {
@@ -99,7 +114,8 @@ export function DriveBar() {
         else if (e instanceof DriveError && !e.retryable) paused.current = true;
         retryAt.current =
           Date.now() +
-          Math.min(120000, 2000 * 2 ** Math.min(++failures.current, 6)) * (0.8 + Math.random() * 0.4);
+          Math.min(120000, 2000 * 2 ** Math.min(++failures.current, 6)) *
+            (0.8 + Math.random() * 0.4);
         setMessage((e as Error).message);
       }
     } finally {
@@ -118,6 +134,7 @@ export function DriveBar() {
       void sync().catch((e) => setMessage(e.message));
     };
     const edited = () => {
+      if (!linked.current) return;
       clearTimeout(timer);
       timer = window.setTimeout(() => {
         safeRefresh();
@@ -165,6 +182,7 @@ export function DriveBar() {
     setStage('loading');
     try {
       await loadGoogle();
+      googleReady.current = true;
       setStage('ready');
     } catch (e) {
       setMessage((e as Error).message);
@@ -185,21 +203,18 @@ export function DriveBar() {
       if (!old) {
         const local = await exportBackup(),
           remote = await drive.list();
-        if (
-          !window.confirm(
-            'Connect this library to ' +
-              account.email +
-              '?\n\nThis device has ' +
-              local.videos.length +
-              ' videos and ' +
-              local.items.length +
-              ' passages. ' +
-              (remote.length
-                ? 'An existing Drive library will be merged. Differing edits can be reviewed.'
-                : 'Your saved library will be stored in Google Drive.'),
-          )
-        )
-          return;
+        controller.signal.throwIfAborted();
+        if (!panel.current?.open) return;
+        const agreed = await new Promise<boolean>((done) => {
+          approval.current = done;
+          setPreview({
+            email: account.email,
+            videos: local.videos.length,
+            items: local.items.length,
+            existing: !!remote.length,
+          });
+        });
+        if (!agreed) return;
       }
       const id = await store.update((previous) => {
         controller.signal.throwIfAborted();
@@ -226,6 +241,7 @@ export function DriveBar() {
       if (!controller.signal.aborted) setMessage((e as Error).message);
     } finally {
       signing.current = null;
+      setPreview(null);
       setStage('closed');
     }
   }
@@ -249,119 +265,220 @@ export function DriveBar() {
     await sync();
   }
   const handle = (fn: () => Promise<unknown>) => void fn().catch((e) => setMessage(e.message));
-  if (!clientId && !state && !message) return null;
   const active = !!session.current && state?.enabled;
-  const status = !state
-    ? ''
-    : !state.enabled
-      ? 'Google Drive sync is off on this device'
-      : !online
-        ? 'Offline · Google Drive sync paused'
-        : !active || message
-          ? 'Google Drive sync paused'
-          : busy
-            ? 'Syncing with Google Drive…'
-            : pending
-              ? 'Saved on this device'
-              : state.conflicts.length
-                ? 'Drive edits need review'
-                : state.lastSync
-                  ? 'Synced with Google Drive'
-                  : 'Checking Google Drive';
+  const conflicts = state?.conflicts.length ?? 0;
+  const label = !state?.enabled
+    ? 'Sync off'
+    : !online
+      ? 'Offline'
+      : !active || message
+        ? 'Sync paused'
+        : conflicts
+          ? 'Review edits'
+          : pending
+            ? 'Saving'
+            : state.lastSync
+              ? 'Synced'
+              : 'Connecting';
+  function open() {
+    panel.current?.showModal();
+    if (!active && !googleReady.current && stage === 'closed') handle(prepare);
+  }
+  function close() {
+    approval.current?.(false);
+    approval.current = null;
+    if (signing.current && !session.current) signing.current.abort();
+    setPreview(null);
+    setReview(false);
+  }
   return (
-    <aside
-      id="drive-sync"
-      tabIndex={-1}
-      className="drive-bar"
-      data-paused={!!state && (!active || !online || !!message)}
-      aria-label="Google Drive sync"
+    <DriveContext.Provider
+      value={
+        clientId || state || message
+          ? {
+              linked: !!state || !!message,
+              label,
+              attention: !!state && (label === 'Sync paused' || label === 'Offline' || !!conflicts),
+              open,
+            }
+          : null
+      }
     >
-      <div className="drive-actions">
-        {status && <strong role="status">{status}</strong>}
-        {state && (
-          <small>
-            {state.account.email} ·{' '}
-            {state.lastSync
-              ? 'Last synced ' + new Date(state.lastSync).toLocaleString()
-              : 'First sync pending'}
-            {pending > 0 &&
-              ' · ' +
-                pending +
-                ' changed ' +
-                (pending === 1 ? 'record' : 'records') +
-                ' waiting to upload'}
-          </small>
-        )}
-        {!active && stage === 'closed' && (
-          <button onClick={() => handle(prepare)}>
-            {state ? 'Reconnect Google Drive' : 'Connect Google Drive'}
+      {children}
+      <dialog
+        ref={panel}
+        className="drive-panel"
+        aria-labelledby="drive-title"
+        onClose={close}
+        onKeyDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          if (e.target === panel.current) {
+            const r = panel.current.getBoundingClientRect();
+            if (
+              e.clientX < r.left ||
+              e.clientX > r.right ||
+              e.clientY < r.top ||
+              e.clientY > r.bottom
+            )
+              panel.current.close();
+          }
+        }}
+      >
+        <header>
+          <CloudMark />
+          <h2 id="drive-title">Google Drive sync</h2>
+          <button
+            className="drive-close"
+            aria-label="Close sync settings"
+            onClick={() => panel.current?.close()}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <path d="m3 3 10 10M13 3 3 13" />
+            </svg>
           </button>
-        )}
-        {stage === 'loading' && <span>Loading Google sign-in…</span>}
-        {stage === 'ready' && (
+        </header>
+        {preview ? (
           <>
-            <span>Store your library in your Google Drive.</span>
-            <button onClick={() => handle(connect)}>Choose Google account</button>
-            <button onClick={() => setStage('closed')}>Cancel</button>
+            <p>
+              Connect this library to <strong>{preview.email}</strong>?
+            </p>
+            <p>
+              {preview.videos} {preview.videos === 1 ? 'video' : 'videos'} and {preview.items}{' '}
+              {preview.items === 1 ? 'passage' : 'passages'} on this device.{' '}
+              {preview.existing
+                ? 'Your Drive library will be merged. You can review competing edits.'
+                : 'New changes will sync to your Drive.'}
+            </p>
+            <button
+              className="drive-primary"
+              onClick={() => {
+                approval.current?.(true);
+                approval.current = null;
+                setPreview(null);
+              }}
+            >
+              Connect library
+            </button>
+          </>
+        ) : (
+          <>
+            {state ? (
+              <>
+                <strong className="drive-state">
+                  {label === 'Synced' ? 'Synced with Google Drive' : label}
+                </strong>
+                <p className="drive-account">{state.account.email}</p>
+                <p>
+                  {!state.enabled
+                    ? 'Sync is off on this device. Your library is saved here.'
+                    : !online
+                      ? 'Changes will sync when you’re back online.'
+                      : !active
+                        ? 'Reconnect to sync changes from this device.'
+                        : state.lastSync
+                          ? 'Last synced ' + new Date(state.lastSync).toLocaleString()
+                          : 'First sync pending.'}
+                  {pending > 0 &&
+                    ' ' +
+                      pending +
+                      ' changed ' +
+                      (pending === 1 ? 'record' : 'records') +
+                      ' waiting to upload.'}
+                </p>
+              </>
+            ) : (
+              <p>
+                Keep your saved loops, bookmarks and notes in sync across devices using your own
+                Google Drive.
+              </p>
+            )}
+            {!active && (
+              <button
+                className="drive-primary"
+                disabled={stage === 'loading' || stage === 'connecting'}
+                onClick={() => handle(googleReady.current ? connect : prepare)}
+              >
+                {stage === 'loading'
+                  ? 'Loading Google sign-in…'
+                  : stage === 'connecting'
+                    ? 'Connecting…'
+                    : state
+                      ? 'Reconnect Google Drive'
+                      : 'Connect Google Drive'}
+              </button>
+            )}
+            {active && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  paused.current = false;
+                  retryAt.current = 0;
+                  handle(sync);
+                }}
+              >
+                {busy ? 'Syncing…' : 'Sync now'}
+              </button>
+            )}
+            {conflicts > 0 && (
+              <button
+                className="drive-primary"
+                aria-expanded={review}
+                onClick={() => setReview(!review)}
+              >
+                Review changes ({conflicts})
+              </button>
+            )}
           </>
         )}
-        {stage === 'connecting' && <span>Connecting…</span>}
-        {active && (
-          <button
-            disabled={busy}
-            onClick={() => {
-              paused.current = false;
-              retryAt.current = 0;
-              handle(sync);
-            }}
-          >
-            Sync now
-          </button>
-        )}
-        {state?.enabled && (
-          <button
-            aria-label="Disconnect Google Drive on this device"
-            onClick={() => handle(disconnect)}
-          >
-            Disconnect
-          </button>
-        )}
-        {!!state?.conflicts.length && (
-          <button aria-expanded={review} onClick={() => setReview(!review)}>
-            Review changes ({state.conflicts.length})
-          </button>
-        )}
-      </div>
-      {state && !state.enabled && (
-        <small>
-          Reconnect to resume on this device.{' '}
-          <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">
-            Manage Google account access
-          </a>
-        </small>
-      )}
-      {message && <p role="alert">{message}</p>}
-      {review &&
-        state?.conflicts.map((c) => (
-          <fieldset key={c.key + String(!!c.excessTags)}>
-            <legend>{c.label}</legend>
-            {c.values.map((v, i) => (
-              <button disabled={!active} key={i} onClick={() => handle(() => applyChoice(c, v))}>
-                {c.excessTags ? 'Remove #' + String(v) : describe(v)}
-              </button>
-            ))}
-            {c.values.length === 2 &&
-              pathOf(c.key)[1] &&
-              ['name', 'notes', 'timing'].includes(pathOf(c.key)[2]) && (
-                <button
-                  disabled={!active}
-                  onClick={() => handle(() => applyChoice(c, c.values[0], true))}
-                >
-                  Keep both passages
+        {message && <p role="alert">{message}</p>}
+        {review &&
+          state?.conflicts.map((c) => (
+            <fieldset key={c.key + String(!!c.excessTags)}>
+              <legend>{c.label}</legend>
+              {c.values.map((v, i) => (
+                <button disabled={!active} key={i} onClick={() => handle(() => applyChoice(c, v))}>
+                  {c.excessTags ? 'Remove #' + String(v) : describe(v)}
                 </button>
-              )}
-          </fieldset>
-        ))}
-    </aside>
+              ))}
+              {c.values.length === 2 &&
+                pathOf(c.key)[1] &&
+                ['name', 'notes', 'timing'].includes(pathOf(c.key)[2]) && (
+                  <button
+                    disabled={!active}
+                    onClick={() => handle(() => applyChoice(c, c.values[0], true))}
+                  >
+                    Keep both passages
+                  </button>
+                )}
+            </fieldset>
+          ))}
+        {state?.enabled && !preview && (
+          <footer>
+            <button
+              aria-label="Disconnect Google Drive on this device"
+              onClick={() => handle(disconnect)}
+            >
+              Disconnect
+            </button>
+            <small>Applies to this device</small>
+          </footer>
+        )}
+        {state && !state.enabled && (
+          <footer>
+            <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">
+              Manage Google account access
+            </a>
+          </footer>
+        )}
+      </dialog>
+    </DriveContext.Provider>
   );
 }

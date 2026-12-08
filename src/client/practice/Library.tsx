@@ -1,3 +1,4 @@
+import { DriveControl } from './drive/DriveControl';
 import { ShareButton } from './ShareVideo';
 import { Brand } from './Brand';
 import { namespace, routeSearch } from '../../shared/deployment';
@@ -212,7 +213,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
       <header className="pr-top">
         <Brand />
         <div className="pr-titles"><h1>Loop library</h1></div>
-        <div className="pr-tools"><MetronomeControl /><ThemePicker /></div>
+        <div className="pr-tools"><DriveControl /><MetronomeControl /><ThemePicker /></div>
       </header>
 
       <div className="pr-lib-grid">

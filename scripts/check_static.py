@@ -77,15 +77,14 @@ def check(browser, base, directory):
     expect(page.get_by_role("link", name="Open LoopMe")).to_be_visible()
     for route in ["#/library", "#/video/aaaaaaaaaaa"]:
         page.goto(base + route)
-        expect(page.get_by_role("heading", name="YouTube is off")).to_be_visible()
+        expect(page.get_by_role("heading", name="Before you practice")).to_be_visible()
+        expect(page.get_by_role("button", name="Agree and continue")).to_be_disabled()
     assert all(urlsplit(url).netloc == urlsplit(base).netloc for url in requests), requests
     page.goto(base + "#/")
-    page.get_by_role("button", name="Review choice").click()
     enable_youtube(page)
     page.get_by_role("button", name="Privacy settings").click()
     page.get_by_role("button", name="Withdraw and leave LoopMe").click()
     page.get_by_role("link", name="Open LoopMe").click()
-    page.get_by_role("button", name="Review choice").click()
     enable_youtube(page)
     expect(page.get_by_test_id("shelf-empty")).to_be_visible()
     page.reload()

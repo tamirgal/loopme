@@ -93,13 +93,6 @@ export function PrivacyBoundary({ children }: { children: ReactNode }) {
           <button onClick={() => setEditing(false)}>Back to practice</button>
           <button onClick={decline}>Withdraw and leave LoopMe</button>
         </div>
-      </> : decision && !editing ? <>
-        <h2>YouTube is off</h2>
-        <p>You chose to keep YouTube off. You can watch the demo or change your choice to practice.</p>
-        <div className="pr-privacy-actions">
-          <a href="#/demo">Back to demo</a>
-          <button onClick={() => setEditing(true)}>Review choice</button>
-        </div>
       </> : <ConsentForm accept={accept} decline={decline} />}
     </div>
   </main>;

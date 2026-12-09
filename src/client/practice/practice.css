@@ -865,6 +865,8 @@ html:has(.pr) { background: var(--paper-root); }
 .pr .drive-entry { width: 100%; padding: 8px 10px; color: var(--ink); border-color: var(--panel-line); text-align: start; }
 .drive-entry span:last-child { margin-inline-start: auto; color: var(--ink2); }
 .pr .drive-entry:hover, .pr .drive-indicator:hover { background: var(--field); border-color: var(--panel-line); }
+.drive-reconnect-notice { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; padding: 6px 12px; background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--panel-line); font-size: 14px; }
+.drive-reconnect-notice button { min-height: 44px; font: inherit; color: var(--time); background: transparent; border: 0; text-decoration: underline; cursor: pointer; }
 .drive-panel {
   position: fixed; inset: auto; margin: 0; z-index: 100; box-sizing: border-box;
   box-shadow: 0 8px 24px rgb(0 0 0 / .22);

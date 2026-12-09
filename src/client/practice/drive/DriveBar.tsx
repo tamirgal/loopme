@@ -53,6 +53,7 @@ export function DriveBar({
   const [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(0);
+  const [startupFailed, setStartupFailed] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const returnTo = useRef('#/library');
   const session = useRef<Session | null>(null),
@@ -150,6 +151,7 @@ export function DriveBar({
     location.hash = '/library';
   }
   const stop = () => {
+    setStartupFailed(false);
     approval.current?.(false);
     approval.current = null;
     session.current?.controller.abort();
@@ -282,6 +284,7 @@ export function DriveBar({
       if (signing.current !== controller || session.current) return;
       controller.abort();
       signing.current = null;
+      setStartupFailed(true);
       setStage('closed');
     }, 20000) : undefined;
     try {
@@ -336,11 +339,15 @@ export function DriveBar({
       paused.current = false;
       retryAt.current = 0;
       setMessage('');
+      setStartupFailed(false);
       notify('connected');
       await refresh();
       await sync();
     } catch (e) {
-      if (!controller.signal.aborted && !startupSession) setMessage((e as Error).message);
+      if (!controller.signal.aborted) {
+        if (startupSession) setStartupFailed(true);
+        else setMessage((e as Error).message);
+      }
     } finally {
       clearTimeout(timeout);
       if (signing.current === controller) {
@@ -513,6 +520,13 @@ export function DriveBar({
       }
     >
       <PracticeTools fallback={reviewing ? returnTo.current : recovering ? '#/library' : undefined} />
+      {startupFailed && state?.enabled && state.reconnectOnOpen && !active && online && (
+        <div className="drive-reconnect-notice">
+          <span role="status">Drive couldn’t reconnect automatically.</span>
+          <button type="button" aria-haspopup="dialog" aria-controls="drive-settings"
+            onClick={(event) => open(event.currentTarget)}>Open sync settings</button>
+        </div>
+      )}
       {recovering ? (
         <RecoveryReview
           key={loadedRecovery?.revision}

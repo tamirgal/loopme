@@ -53,7 +53,7 @@ export function DriveBar({
   const [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(0);
-  const [startupFailed, setStartupFailed] = useState(false);
+  const [autoReconnectFailed, setAutoReconnectFailed] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const returnTo = useRef('#/library');
   const session = useRef<Session | null>(null),
@@ -62,11 +62,13 @@ export function DriveBar({
   const retryAt = useRef(0),
     failures = useRef(0),
     paused = useRef(false);
-  const linked = useRef(false);
+  const binding = useRef<SyncState>();
+  const reconnectAfter = useRef(0);
+  const gestureReconnectAfter = useRef(0);
   const googleReady = useRef(false);
   const refresh = useCallback(async () => {
     const s = await store.state();
-    linked.current = !!s;
+    binding.current = s;
     setState(s);
     if (s) {
       const local = await exportBackup();
@@ -151,7 +153,7 @@ export function DriveBar({
     location.hash = '/library';
   }
   const stop = () => {
-    setStartupFailed(false);
+    setAutoReconnectFailed(false);
     approval.current?.(false);
     approval.current = null;
     session.current?.controller.abort();
@@ -169,8 +171,10 @@ export function DriveBar({
       return;
     }
     if ((await store.state())?.recovery) return;
-    if (!navigator.onLine || document.hidden || paused.current || Date.now() < retryAt.current)
-      return;
+    if (
+      session.current !== current || running.current || !navigator.onLine ||
+      document.hidden || paused.current || Date.now() < retryAt.current
+    ) return;
     running.current = true;
     setBusy(true);
     try {
@@ -209,55 +213,6 @@ export function DriveBar({
       await refresh();
     }
   }, [refresh]);
-  useEffect(() => {
-    let timer = 0;
-    const safeRefresh = () => {
-      void refresh().catch((e) => setMessage(e.message));
-    };
-    const wake = () => {
-      setOnline(navigator.onLine);
-      void sync().catch((e) => setMessage(e.message));
-    };
-    const edited = () => {
-      if (!linked.current) return;
-      clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        safeRefresh();
-        wake();
-      }, 600);
-    };
-    const other = (event: StorageEvent) => {
-      if (event.key !== tabKey) return;
-      if (event.newValue?.startsWith('off:')) {
-        stop();
-        setMessage('');
-        setStage('closed');
-      }
-      if (event.newValue?.startsWith('applied:'))
-        window.dispatchEvent(new Event('loopme-drive-applied'));
-      safeRefresh();
-    };
-    safeRefresh();
-    const blocked = () => setMessage('Close older LoopMe tabs to finish updating browser storage.');
-    window.addEventListener('loopme-storage-blocked', blocked);
-    window.addEventListener('loopme-library-write', edited);
-    window.addEventListener('storage', other);
-    window.addEventListener('online', wake);
-    window.addEventListener('offline', wake);
-    document.addEventListener('visibilitychange', wake);
-    const poll = window.setInterval(wake, 15000);
-    return () => {
-      window.removeEventListener('loopme-storage-blocked', blocked);
-      stop();
-      clearTimeout(timer);
-      clearInterval(poll);
-      window.removeEventListener('loopme-library-write', edited);
-      window.removeEventListener('storage', other);
-      window.removeEventListener('online', wake);
-      window.removeEventListener('offline', wake);
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [sync, refresh]);
   async function prepare() {
     if (!clientId) {
       setMessage('Google Drive is unavailable on this deployment. Your library is saved locally.');
@@ -274,34 +229,35 @@ export function DriveBar({
       setStage('closed');
     }
   }
-  const connect = useCallback(async (email?: string, startupSession?: string) => {
+  const connect = useCallback(async (email?: string, automaticSession?: string) => {
     if (signing.current || session.current) return;
     setStage('connecting');
     const controller = new AbortController();
     signing.current = controller;
     // A browser may leave a background popup unanswered. Keep manual reconnect available.
-    const timeout = startupSession ? window.setTimeout(() => {
+    const timeout = automaticSession ? window.setTimeout(() => {
       if (signing.current !== controller || session.current) return;
       controller.abort();
       signing.current = null;
-      setStartupFailed(true);
+      setAutoReconnectFailed(true);
       setStage('closed');
     }, 20000) : undefined;
     try {
-      if (startupSession) {
+      if (automaticSession) {
         await loadGoogle();
         controller.signal.throwIfAborted();
         googleReady.current = true;
         const saved = await store.state();
         controller.signal.throwIfAborted();
-        if (!saved?.enabled || !saved.reconnectOnOpen || saved.session !== startupSession) return;
+        if (document.hidden || !navigator.onLine || !saved?.enabled ||
+            !saved.reconnectOnOpen || saved.session !== automaticSession) return;
       }
-      const token = await authorize(email, !!startupSession);
+      const token = await authorize(email, !!automaticSession);
       controller.signal.throwIfAborted();
       const drive = new GoogleDrive(token.access_token, controller.signal),
         account = await drive.account();
       const old = await store.state();
-      if (startupSession && (!old?.enabled || !old.reconnectOnOpen || old.session !== startupSession)) return;
+      if (automaticSession && (!old?.enabled || !old.reconnectOnOpen || old.session !== automaticSession)) return;
       bind(old, account);
       if (!old) {
         const local = await exportBackup(),
@@ -324,7 +280,7 @@ export function DriveBar({
         controller.signal.throwIfAborted();
         if (previous?.session !== old?.session)
           throw new Error('The Drive connection changed in another tab. Try again.');
-        if (startupSession && !previous?.reconnectOnOpen) throw new Error('Reconnect on open is off.');
+        if (automaticSession && !previous?.reconnectOnOpen) throw new Error('Automatic reconnect is off.');
         const s = bind(previous, account);
         if (previous?.enabled) s.session = previous.session;
         return { state: s, result: s.session };
@@ -339,13 +295,13 @@ export function DriveBar({
       paused.current = false;
       retryAt.current = 0;
       setMessage('');
-      setStartupFailed(false);
+      setAutoReconnectFailed(false);
       notify('connected');
       await refresh();
       await sync();
     } catch (e) {
       if (!controller.signal.aborted) {
-        if (startupSession) setStartupFailed(true);
+        if (automaticSession) setAutoReconnectFailed(true);
         else setMessage((e as Error).message);
       }
     } finally {
@@ -358,29 +314,84 @@ export function DriveBar({
     }
   }, [refresh, sync]);
   useEffect(() => {
-    if (!clientId) return;
+    let timer = 0;
     let cancelled = false;
-    function tryOnOpen() {
-      if (document.hidden || !navigator.onLine) return;
-      removeListeners();
-      void store.state().then((saved) => {
-        if (!cancelled && saved?.enabled && saved.reconnectOnOpen)
-          void connect(saved.account.email, saved.session);
-      }).catch(() => {});
-    }
-    function removeListeners() {
-      document.removeEventListener('visibilitychange', tryOnOpen);
-      window.removeEventListener('online', tryOnOpen);
-    }
-    document.addEventListener('visibilitychange', tryOnOpen);
-    window.addEventListener('online', tryOnOpen);
-    tryOnOpen();
-    return () => {
-      cancelled = true;
-      removeListeners();
+    const safeRefresh = () => {
+      void refresh().catch((e) => setMessage(e.message));
     };
-  }, [connect]);
-
+    const resume = async (userGesture = false) => {
+      if (cancelled || document.hidden || !navigator.onLine) return;
+      await sync();
+      const saved = binding.current;
+      if (
+        cancelled || session.current || signing.current || running.current || !clientId ||
+        document.hidden || !navigator.onLine || !saved?.enabled || !saved.reconnectOnOpen
+      ) return;
+      // A real click can authorize a popup that a background poll could not open.
+      const now = Date.now();
+      if (now < (userGesture ? gestureReconnectAfter.current : reconnectAfter.current)) return;
+      reconnectAfter.current = now + 60000;
+      if (userGesture) gestureReconnectAfter.current = reconnectAfter.current;
+      await connect(saved.account.email, saved.session);
+    };
+    const wake = () => {
+      setOnline(navigator.onLine);
+      void resume().catch((e) => setMessage(e.message));
+    };
+    const activity = (event: Event) => {
+      if (!event.isTrusted || !binding.current?.reconnectOnOpen || signing.current) return;
+      if (session.current && Date.now() < session.current.expires) return;
+      void resume(true).catch((e) => setMessage(e.message));
+    };
+    const edited = () => {
+      if (!binding.current) return;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        safeRefresh();
+        wake();
+      }, 600);
+    };
+    const other = (event: StorageEvent) => {
+      if (event.key !== tabKey) return;
+      if (event.newValue?.startsWith('off:')) {
+        stop();
+        setMessage('');
+        setStage('closed');
+      }
+      if (event.newValue?.startsWith('applied:'))
+        window.dispatchEvent(new Event('loopme-drive-applied'));
+      safeRefresh();
+    };
+    void refresh().then(() => { if (!cancelled) wake(); }).catch((e) => setMessage(e.message));
+    const blocked = () => setMessage('Close older LoopMe tabs to finish updating browser storage.');
+    window.addEventListener('loopme-storage-blocked', blocked);
+    window.addEventListener('loopme-library-write', edited);
+    window.addEventListener('storage', other);
+    window.addEventListener('click', activity);
+    window.addEventListener('keydown', activity);
+    window.addEventListener('focus', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('offline', wake);
+    document.addEventListener('visibilitychange', wake);
+    const poll = window.setInterval(wake, 15000);
+    return () => {
+      window.removeEventListener('loopme-storage-blocked', blocked);
+      cancelled = true;
+      stop();
+      clearTimeout(timer);
+      clearInterval(poll);
+      window.removeEventListener('loopme-library-write', edited);
+      window.removeEventListener('storage', other);
+      window.removeEventListener('click', activity);
+      window.removeEventListener('keydown', activity);
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('pageshow', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('offline', wake);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [sync, refresh, connect]);
   async function setReconnectOnOpen(enabled: boolean) {
     setState((s) => s && { ...s, reconnectOnOpen: enabled });
     try {
@@ -520,7 +531,7 @@ export function DriveBar({
       }
     >
       <PracticeTools fallback={reviewing ? returnTo.current : recovering ? '#/library' : undefined} />
-      {startupFailed && state?.enabled && state.reconnectOnOpen && !active && online && (
+      {autoReconnectFailed && state?.enabled && state.reconnectOnOpen && !active && online && (
         <div className="drive-reconnect-notice">
           <span role="status">Drive couldn’t reconnect automatically.</span>
           <button type="button" aria-haspopup="dialog" aria-controls="drive-settings"
@@ -714,7 +725,7 @@ export function DriveBar({
                   handle(() => setReconnectOnOpen(enabled));
                 }}
               />
-              <span>Try to reconnect when LoopMe opens</span>
+              <span>Reconnect automatically on this device</span>
             </label>
             <footer>
               <button

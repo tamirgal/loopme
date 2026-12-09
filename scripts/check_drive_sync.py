@@ -19,6 +19,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 GIS = """window.google={accounts:{oauth2:{initTokenClient(options){return {requestAccessToken(request){
+  window.googleAttempts = (window.googleAttempts || 0) + 1;
   window.lastGoogleRequest = [options.login_hint || null, request.prompt];
   if (request.prompt === 'none' && window.blockStartup) {
     options.error_callback({type:'popup_failed_to_open'});
@@ -239,13 +240,46 @@ def run(browser, url, trial=False):
         expect(phone.locator("[data-row]")).to_have_count(1)
         settings(phone)
         check_dropdown(phone, phone.locator(".drive-indicator"))
-        preference = phone.get_by_role("checkbox", name="Try to reconnect when LoopMe opens")
+        preference = phone.get_by_role("checkbox", name="Reconnect automatically on this device")
         expect(preference).not_to_be_checked()
         preference.click()
         expect(preference).to_be_checked()
         phone.wait_for_function("Object.entries(localStorage).some(([k,v]) => k.endsWith(':drive-event') && v.startsWith('settings:'))")
         phone.reload()
         expect(phone.locator(".drive-indicator")).to_have_text("Synced")
+        assert phone.evaluate("window.lastGoogleRequest") == ["player@example.test", "none"]
+        # Let the token expire while offline, then resume the same document with a queued edit.
+        phone.context.set_offline(True)
+        phone.evaluate("""() => {
+            const now = Date.now.bind(Date);
+            window.idleMs = 3601000;
+            Date.now = () => now() + window.idleMs;
+            window.blockStartup = true;
+        }""")
+        create_practice_list(phone, url, "Saved while idle")
+        laptop.goto(url + "#/lists")
+        phone.context.set_offline(False)
+        expect(phone.get_by_text("Drive couldn’t reconnect automatically.", exact=True)).to_be_visible()
+        assert phone.evaluate("window.googleAttempts") == 2
+        phone.evaluate("""() => {
+            window.blockStartup = false;
+            window.dispatchEvent(new Event('focus'));
+            window.dispatchEvent(new Event('pageshow'));
+        }""")
+        phone.wait_for_timeout(150)
+        assert phone.evaluate("window.googleAttempts") == 2
+        phone.evaluate("window.idleMs += 61000")
+        expect(phone.locator(".drive-indicator")).to_have_text("Synced", timeout=25000)
+        assert phone.evaluate("window.googleAttempts") == 3
+        expect(laptop.get_by_role("button", name="Saved while idle")).to_be_visible(timeout=35000)
+        # Drive can also reject a token before its local expiration. Renew on ordinary navigation.
+        phone.route("**/drive/v3/changes?*", lambda r: r.fulfill(
+            status=401, json={"error": {"message": "Expired token"}}), times=1)
+        phone.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(phone.locator(".drive-indicator")).to_have_text("Sync paused")
+        phone.get_by_role("link", name="Loop library", exact=True).click()
+        expect(phone.locator(".drive-indicator")).to_have_text("Synced")
+        assert phone.evaluate("window.googleAttempts") == 4
         assert phone.evaluate("window.lastGoogleRequest") == ["player@example.test", "none"]
         phone.add_init_script("window.blockStartup = true")
         phone.reload()
@@ -269,15 +303,16 @@ def run(browser, url, trial=False):
         expect(phone.get_by_role("button",name="Sync off · Google Drive settings")).to_be_visible()
         expect(phone.get_by_role("button", name="Sync off · Google Drive settings")).to_be_in_viewport()
         assert phone.evaluate("window.lastGoogleRequest") is None
+        uploads_before_edit = mock.uploads
         laptop.goto(url+"#/video/bbbbbbbbbbb?sim=1")
         laptop.get_by_test_id("save-loop").click()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(1)
         # A normal library edit triggers an upload without clicking Sync now.
         for _ in range(100):
-            if mock.uploads >= 2:
+            if mock.uploads > uploads_before_edit:
                 break
             laptop.wait_for_timeout(100)
-        assert mock.uploads >= 2, "Automatic upload did not run"
+        assert mock.uploads > uploads_before_edit, "Automatic upload did not run"
         expect(laptop.locator(".drive-indicator svg mask")).to_have_count(0)
         expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
         expect(phone.locator("[data-row]")).to_have_count(1)

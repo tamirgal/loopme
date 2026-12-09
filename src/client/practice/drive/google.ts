@@ -2,7 +2,7 @@ import { emptyHead, parseHead, type Head, type Ledger, type BlobRef } from './ge
 import { digestText } from './checkpoint';
 import { MAX_CHECKPOINT_BYTES, type CheckpointStorage } from './checkpoint';
 import { namespace } from '../../../shared/deployment';
-import { MAX_BYTES, isListEntity, pathOf, validateBatch, type Batch } from './model';
+import { MAX_BYTES, editFileKind, validateBatch, type Batch } from './model';
 import {
   replayOrder,
   type Account,
@@ -440,7 +440,7 @@ export class GoogleDrive implements Transport {
         await this.request(ROOT + '/changes/startPageToken')
       ).json();
       if (!startPageToken) throw new Error('Google Drive did not return a changes cursor.');
-      const files = (await Promise.all([this.entries('edits'), this.entries('list-edits')])).flat();
+      const files = (await Promise.all([this.entries('edits'), this.entries('list-edits'), this.entries('activity-edits')])).flat();
       this.cache = new Map(files.map((f) => [f.id, f]));
       this.cursor = startPageToken;
     }
@@ -467,7 +467,7 @@ export class GoogleDrive implements Transport {
         const f: Entry | undefined = change.file;
         if (!f || change.removed || f.appProperties?.loopme !== marker || !f.ownedByMe)
           cache.delete(change.fileId);
-        else if (f.appProperties.kind === 'edits' || f.appProperties.kind === 'list-edits')
+        else if (f.appProperties.kind === 'edits' || f.appProperties.kind === 'list-edits' || f.appProperties.kind === 'activity-edits')
           cache.set(change.fileId, f);
         else if (f.appProperties.kind === 'folder' && f.trashed)
           throw new Error('Restore the LoopMe folder from Drive trash.');
@@ -545,7 +545,7 @@ export class GoogleDrive implements Transport {
     return this.upload(
       id,
       'Changes ' + batch.id + '.json',
-      isListEntity(pathOf(batch.writes[0].key)[0]) ? 'list-edits' : 'edits',
+      editFileKind(batch.writes[0].key),
       JSON.stringify(batch),
       {},
     );

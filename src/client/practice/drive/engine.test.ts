@@ -369,6 +369,23 @@ describe('independent clients with shared mock Google Drive', () => {
     expect(tags).toContain('rhythm');
     expect(tags).not.toContain('tag1');
   });
+  it('keeps the latest practice time across offline visits and fresh clients', async () => {
+    const drive = new MockDrive();
+    const a = await client(drive), b = await client(drive);
+    await a.seed();
+    await a.sync();
+    await b.sync();
+    const recent = '2031-06-01T12:00:00.000Z';
+    await a.edit(library => { library.videos[0].lastOpenedAt = recent; });
+    await b.edit(library => { library.videos[0].lastOpenedAt = '2031-06-01T10:00:00.000Z'; });
+    await a.sync();
+    await b.sync();
+    for (const device of [a, b, await client(drive)]) {
+      await device.sync();
+      expect((await device.read()).videos[0].lastOpenedAt).toBe(recent);
+      expect((await device.store.state())!.conflicts).toHaveLength(0);
+    }
+  });
   it('keeps deleted records deleted during an old device resume write', async () => {
     const d = new MockDrive(),
       a = await client(d),
@@ -383,6 +400,7 @@ describe('independent clients with shared mock Google Drive', () => {
     await a.sync();
     await b.edit((l) => {
       l.videos[0].lastPositionMs = 25000;
+      l.videos[0].lastOpenedAt = '2031-06-01T12:00:00.000Z';
     });
     await b.sync();
     expect((await b.read()).videos).toHaveLength(0);
@@ -484,6 +502,7 @@ describe('compacted Drive generations', () => {
     await sync(a);
     await sync(b);
     await b.edit((l) => {
+      l.videos[0].lastOpenedAt = '2031-06-01T12:00:00.000Z';
       l.items[0].notes = 'offline';
       l.items.push({ ...l.items[0], id: 'extra', name: 'device only' });
     });
@@ -500,6 +519,7 @@ describe('compacted Drive generations', () => {
     const review = await previewRecovery(b.store, drive, b.session);
     const choices = { [JSON.stringify([videoId, 'verse'])]: 'both' as const };
     await applyRecovery(b.store, drive, b.session, signal, review, choices, async () => {});
+    expect((await b.read()).videos[0].lastOpenedAt).toBe('2031-06-01T12:00:00.000Z');
     const restored = (await b.read()).items;
     expect(restored.map((i) => i.notes).sort()).toEqual(['laptop', 'offline']);
     expect(restored.some((i) => i.id === 'extra')).toBe(false);

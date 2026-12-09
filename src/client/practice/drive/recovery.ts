@@ -51,6 +51,7 @@ export function planRecovery(
       if (choices[id] === 'device') addVideo(v);
       continue;
     }
+    if (Date.parse(v.lastOpenedAt) > Date.parse(dest.lastOpenedAt)) dest.lastOpenedAt = v.lastOpenedAt;
     for (const field of ['title', 'channel', 'artist', 'durationMs', 'tags'] as const) {
       if (same(v[field], dest[field])) continue;
       const id = JSON.stringify([v.videoId, null, field]);

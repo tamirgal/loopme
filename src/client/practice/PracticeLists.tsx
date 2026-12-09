@@ -281,6 +281,9 @@ export function PracticeLists({ route }: { route: string }) {
                     engine={engine}
                     steps={run.steps}
                     initial={run.initial}
+                    onPlayback={shared ? undefined : videoId => {
+                      void practiceApi.recordPlayback(videoId).catch(e => setError(e.message));
+                    }}
                     onPosition={remember}
                     onEnd={(done) => {
                       setRun(null);

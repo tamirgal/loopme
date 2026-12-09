@@ -138,6 +138,7 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
       setVideo(v => v?.videoId === videoId ? { ...v, ...patch } : v);
       void api.patchState(videoId, patch).catch(e => setMessage('Could not cache video details: ' + e.message));
     };
+    let recordedPlayback = false;
     const ev: import('./players').PlayerEvents = {
       onReady: (info: { durationMs: number; rates: number[]; title: string; channel: string }) => {
         setRates(info.rates);
@@ -150,7 +151,19 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
       },
       onInfo: cacheInfo,
       onAutoplayBlocked: () => setAutoplayBlocked(true),
-      onPlaying: (p: boolean) => { setPlaying(p); if (p) { setAutoplayBlocked(false); metronome.videoStarted(); /* native iframe play, or any path we missed */ } },
+      onPlaying: (p: boolean) => {
+        setPlaying(p);
+        if (!p) {
+          if (adapter.current?.getState() === 2) recordedPlayback = false;
+          return;
+        }
+        setAutoplayBlocked(false);
+        metronome.videoStarted();
+        if (!snapshot && !recordedPlayback) {
+          recordedPlayback = true;
+          void practiceApi.recordPlayback(videoId).catch(e => setMessage(e.message));
+        }
+      },
       onEnded: () => {
         const r = rangeRef.current;
         if (r.enabled && rangeComplete(r)) { adapter.current?.seek(r.startMs); adapter.current?.play(); }   // (the video was playing: the metronome is already off)

@@ -34,9 +34,9 @@ Acceptance checks include cold launch with an expired token and zero edits, offl
 
 | Sync in v1 | Keep on each device in v1 |
 |---|---|
-| Library membership, YouTube ID, title, channel, duration, artist, explicit video tags, passage IDs, names, notes, explicit passage tags, start and end in integer milliseconds | Playhead, speed, working A–B range, selected passage, last-opened ordering, theme, metronome, draft tag edits and view state |
+| Library membership, most recent practice time per video, YouTube ID, title, channel, duration, artist, explicit video tags, passage IDs, names, notes, explicit passage tags, start and end in integer milliseconds | Playhead, speed, working A–B range, selected passage, theme, metronome, draft tag edits and view state |
 
-Use the existing video ID and composite passage key. Preserve null ends for point bookmarks. Compute inherited tags on read. Create remote-only videos with existing local defaults. Never substitute empty fetched metadata for known metadata. Preserve creation dates and derive display modification dates from accepted edits. Neither device clocks nor row timestamps establish precedence. Reopening a video on a device with a known remote deletion needs an explicit choice before creating a fresh cloud entry. Shared-link previews stay transient until the user saves them.
+Use the existing video ID and composite passage key. Preserve null ends for point bookmarks. Compute inherited tags on read. Create remote-only videos with existing local defaults. Never substitute empty fetched metadata for known metadata. Preserve creation dates and derive display modification dates from accepted edits. The home shelf sorts videos by their latest open or playback time across devices. Other library edits use causal versions. Reopening a video on a device with a known remote deletion needs an explicit choice before creating a fresh cloud entry. Shared-link previews stay transient until the user saves them.
 
 This boundary is a product recommendation. It gives a musician the same saved passages on both devices while allowing different practice speeds and playheads. The existing JSON backup still carries the full local state.
 

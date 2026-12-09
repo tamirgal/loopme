@@ -16,6 +16,7 @@ type Field =
   | 'channel'
   | 'artist'
   | 'durationMs'
+  | 'lastOpenedAt'
   | 'createdAt'
   | 'name'
   | 'notes'
@@ -42,6 +43,7 @@ const pathSchema = z.tuple(
       'channel',
       'artist',
       'durationMs',
+      'lastOpenedAt',
       'createdAt',
       'name',
       'notes',
@@ -72,6 +74,11 @@ export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.strin
 export const pathOf = (key: string): Path => JSON.parse(key);
 const keyOf = (v: string, i: string | null, f: Field, t?: string) =>
   JSON.stringify(t === undefined ? [v, i, f] : [v, i, f, t]);
+export function editFileKind(key: string) {
+  const [entity, , field] = pathOf(key);
+  if (field === 'lastOpenedAt') return 'activity-edits';
+  return isListEntity(entity) ? 'list-edits' : 'edits';
+}
 export function validateBatch(raw: unknown): Batch {
   const b = batchSchema.parse(raw),
     keys = new Set<string>();
@@ -80,7 +87,7 @@ export function validateBatch(raw: unknown): Batch {
     const [, item, field, tag] = p,
       value = w.value;
     const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing'];
-    const videoFields = ['present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
+    const videoFields = ['lastOpenedAt', 'present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
     let valid =
       (isListEntity(p[0])
         ? item === null &&
@@ -109,7 +116,7 @@ export function validateBatch(raw: unknown): Batch {
     else if (field === 'timing')
       valid &&= Array.isArray(value) && (value[1] === null || value[1] - value[0] >= MIN_LOOP_MS);
     else if (field === 'durationMs') valid &&= typeof value === 'number';
-    else if (field === 'createdAt')
+    else if (field === 'createdAt' || field === 'lastOpenedAt')
       valid &&= typeof value === 'string' && Number.isFinite(Date.parse(value));
     else valid &&= typeof value === 'string';
     if (!valid || keys.has(w.key) || JSON.stringify(p) !== w.key || w.replaces.includes(b.id))
@@ -133,6 +140,7 @@ export function project(b: Backup): Projection {
       put('notes', row.notes);
       put('timing', [row.startMs, row.endMs]);
     } else {
+      if (Date.parse(row.lastOpenedAt) > Date.parse(row.createdAt)) put('lastOpenedAt', row.lastOpenedAt);
       put('title', row.title);
       put('channel', row.channel);
       put('durationMs', row.durationMs);
@@ -170,6 +178,13 @@ export function makeBatch(
     const present = keyOf(video, item, 'present');
     if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry')
       continue;
+    if (field === 'lastOpenedAt') {
+      // A visit neither restores a deleted video nor supersedes a newer visit.
+      if (typeof value === 'string' && !Object.values(registers[key] ?? {}).some(
+        stamp => Date.parse(String(stamp)) >= Date.parse(value)
+      )) changes.set(key, value);
+      continue;
+    }
     changes.set(key, value ?? false);
     // Touch existence so a concurrent delete and child edit remain reviewable.
     if (after.has(present)) changes.set(present, true);
@@ -237,6 +252,8 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     value ??= values[0];
     if (field === 'createdAt')
       value = [...values].sort((a, b) => Date.parse(String(a)) - Date.parse(String(b)))[0];
+    else if (field === 'lastOpenedAt')
+      value = [...values].sort((a, b) => Date.parse(String(b)) - Date.parse(String(a)))[0];
     else if (values.length > 1) {
       if (field === 'present') value = true; // keep the affected subtree available for review
       conflicts.push({
@@ -302,11 +319,17 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     if (id === null) {
       const old = oldVideos.get(videoId);
       const { loops: _, ...defaults } = newPracticeVideo(videoId, createdAt);
+      // Independently adding the same video counts as a first visit on each device.
+      const visits = Object.values(registers[keyOf(videoId, null, 'createdAt')]);
+      const lastOpenedAt = visits.reduce<string>((latest, visit) =>
+        Date.parse(String(visit)) > Date.parse(latest) ? String(visit) : latest,
+        String(get('lastOpenedAt') ?? createdAt));
       videos.push({
         ...defaults,
         ...old,
         videoId,
         createdAt,
+        lastOpenedAt,
         title: get('title') as string,
         channel: get('channel') as string,
         durationMs: get('durationMs') as number,

@@ -13,6 +13,7 @@ export function RoutinePlayer({
   steps,
   initial,
   videoSizeControl,
+  onPlayback,
   onPosition,
   onEnd,
 }: {
@@ -20,6 +21,7 @@ export function RoutinePlayer({
   steps: Step[];
   initial: number;
   videoSizeControl?: ReactNode;
+  onPlayback?: (videoId: string) => void;
   onPosition: (key: string) => void;
   onEnd: (complete: boolean) => void;
 }) {
@@ -31,8 +33,8 @@ export function RoutinePlayer({
   const [pass, setPass] = useState(1);
   const [seconds, setSeconds] = useState(0);
   const clock = useRef({ elapsed: 0, since: null as number | null, pass: 1, landed: false, generation: 0 });
-  const callbacks = useRef({ onPosition, onEnd });
-  callbacks.current = { onPosition, onEnd };
+  const callbacks = useRef({ onPosition, onEnd, onPlayback });
+  callbacks.current = { onPosition, onEnd, onPlayback };
   function stopClock() {
     const c = clock.current;
     if (c.since !== null) c.elapsed += performance.now() - c.since;
@@ -62,6 +64,7 @@ export function RoutinePlayer({
     setStatus('Loading passage…');
     callbacks.current.onPosition(loop.key);
     if (!alreadyRequested) engine.audition(loop.videoId, loop.startMs, true);
+    let recordedPlayback = false;
     adapter.current = engine.attach(loop.videoId, {
       onReady() {},
       onError(_kind, msg) {
@@ -73,7 +76,12 @@ export function RoutinePlayer({
         if (clock.current.generation !== generation) return;
         stopClock();
         setPlaying(active);
+        if (!active && adapter.current?.getState() === 2) recordedPlayback = false;
         if (active) {
+          if (!recordedPlayback) {
+            recordedPlayback = true;
+            callbacks.current.onPlayback?.(loop.videoId);
+          }
           clock.current.since = performance.now();
           setStatus('');
           metronome.videoStarted();

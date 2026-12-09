@@ -1,4 +1,4 @@
-vi.mock('./api', () => ({ practiceApi: { open: async () => RECORD, shelf: async () => [], library: async () => LIB, tags: async () => [], patchState: async () => RECORD } }));
+vi.mock('./api', () => ({ practiceApi: { recordPlayback: async () => {}, open: async () => RECORD, shelf: async () => [], library: async () => LIB, tags: async () => [], patchState: async () => RECORD } }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
 import { PracticePage as Page } from './PracticePage';

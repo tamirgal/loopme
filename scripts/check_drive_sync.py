@@ -343,6 +343,13 @@ def run(browser, url, trial=False):
         laptop.get_by_role("button", name="Delete list").click()
         laptop.get_by_role("dialog").get_by_role("button", name="Delete list").click()
         expect(remote_list).to_have_count(0, timeout=35000)
+        # A foreground Home page follows practice on the other device, in both directions.
+        for player, observer, video_id in [(phone, laptop, "bbbbbbbbbbb"), (laptop, phone, "aaaaaaaaaaa")]:
+            observer.goto(url + "#/")
+            player.goto(url + "#/video/" + video_id + "?sim=1")
+            player.get_by_test_id("play").click()
+            first = observer.get_by_test_id("shelf").locator("li a").first
+            expect(first).to_have_attribute("href", re.compile(video_id), timeout=35000)
         mock.failure = (401, "authError")
         settings(laptop)
         laptop.get_by_role("button", name="Sync now").click()

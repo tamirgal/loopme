@@ -183,15 +183,20 @@ type StatePatch = Partial<Pick<Video,'tags'|'tagsRev'|'range'|'speed'|'title'|'c
 export const practiceApi = {
   library: async () => buildLibrary(await allVideos()),
   tags: async () => tagVocabulary(await allVideos()),
-  shelf: async () => (await allVideos()).map(shelfItem).sort((a,b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt)),
+  shelf: async () => (await allVideos()).map(shelfItem).sort((a,b) => Date.parse(b.lastOpenedAt) - Date.parse(a.lastOpenedAt) || a.videoId.localeCompare(b.videoId)),
   video: (id: string) => transaction('readonly', async tx => hydrated(tx, await required(tx,id))),
   open: (id: string, startMs: number | null = null) => transaction('readwrite', async tx => {
     const store = tx.objectStore('videos');
     const { loops, ...defaults } = newPracticeVideo(vid.parse(id), now());
-    const v = { ...(await store.get(id) ?? defaults), lastOpenedAt: now() };
+    const v = { ...(await store.get(id) ?? defaults), lastOpenedAt: defaults.lastOpenedAt };
     if (startMs !== null) { v.lastPositionMs = ms.parse(startMs); v.range = { ...v.range, enabled: false }; }
     await store.put(v);
     return hydrated(tx,v);
+  }),
+  recordPlayback: (id: string) => transaction('readwrite', async tx => {
+    const store = tx.objectStore('videos');
+    const video = await store.get(id);
+    if (video) await store.put({ ...video, lastOpenedAt: now() });
   }),
   forget: (id: string) => transaction('readwrite', async tx => {
     const items = tx.objectStore('items');

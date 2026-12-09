@@ -12,7 +12,7 @@ let gate: Record<string, () => void>;
 const patches: { v: string; body: Record<string, unknown> }[] = [];
 
 vi.mock('./api', () => ({
-  practiceApi: {
+  practiceApi: { recordPlayback: async () => {},
     open: vi.fn((v: string) => new Promise((res) => { gate[v] = () => res(RECS[v]); })),
     patchLoop: vi.fn(async () => ({})), addLoop: vi.fn(), deleteLoop: vi.fn(async () => ({ ok: true, status: 204 })),
     patchState: vi.fn(async (v: string, body: Record<string, unknown>) => { patches.push({ v, body }); return RECS[v]; }),

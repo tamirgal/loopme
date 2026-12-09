@@ -11,7 +11,7 @@ const VIDEO: PracticeVideo = {
 };
 
 vi.mock('./api', () => ({
-  practiceApi: {
+  practiceApi: { recordPlayback: async () => {},
     open: vi.fn(async () => VIDEO), patchState: vi.fn(async () => VIDEO),
     addLoop: vi.fn(async (_v: string, b: { startMs: number; endMs?: number | null; name?: string }) => {
       calls.push(`add ${b.startMs}-${b.endMs ?? 'point'}`);

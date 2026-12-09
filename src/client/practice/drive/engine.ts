@@ -19,7 +19,7 @@ import { planRecovery, recoveryFingerprint, type RecoveryChoice } from './recove
 import { validateBackup, type Backup, type driveStore } from '../api';
 import {
   applyBatch,
-  isListEntity,
+  editFileKind,
   makeBatch,
   MAX_BYTES,
   pathOf,
@@ -101,11 +101,15 @@ function check(state: SyncState | undefined, session: string): SyncState {
   return state;
 }
 function enqueue(s: SyncState, b: Batch) {
-  // Older clients can continue syncing passages while ignoring the newer list files.
-  const listWrites = b.writes.filter((w) => isListEntity(pathOf(w.key)[0]));
-  if (listWrites.length && listWrites.length !== b.writes.length) {
-    enqueue(s, { ...b, writes: b.writes.filter((w) => !isListEntity(pathOf(w.key)[0])) });
-    enqueue(s, { ...b, id: crypto.randomUUID(), writes: listWrites });
+  // Keep newer fields in separate files so older clients can still read passage edits.
+  const groups = new Map<string, Batch['writes']>();
+  for (const write of b.writes) {
+    const kind = editFileKind(write.key);
+    if (!groups.has(kind)) groups.set(kind, []);
+    groups.get(kind)!.push(write);
+  }
+  if (groups.size > 1) {
+    for (const writes of groups.values()) enqueue(s, { ...b, id: crypto.randomUUID(), writes });
     return;
   }
   if (new Blob([JSON.stringify(b)]).size > MAX_BYTES) {

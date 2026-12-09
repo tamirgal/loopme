@@ -440,6 +440,7 @@ export function DriveBar({
         clientId || state || message
           ? {
               label,
+              connected: !!active && online,
               attention:
                 !!state &&
                 (label === 'Sync paused' || label === 'Offline' || !!state.recovery || !!conflicts),

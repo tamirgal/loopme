@@ -162,6 +162,7 @@ def run(browser, url, trial=False):
         laptop.get_by_test_id("save-loop").click()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(1)
         expect(laptop.locator(".drive-indicator")).to_have_text("Sync off")
+        expect(laptop.locator(".drive-indicator svg mask")).to_have_count(1)
         laptop.goto(url+"#/")
         assert not google_requests, google_requests
         entry = laptop.get_by_role("button", name="Google Drive sync settings")
@@ -252,12 +253,14 @@ def run(browser, url, trial=False):
                 break
             laptop.wait_for_timeout(100)
         assert mock.uploads >= 2, "Automatic upload did not run"
+        expect(laptop.locator(".drive-indicator svg mask")).to_have_count(0)
         expect(laptop.locator(".drive-indicator")).to_have_text("Synced")
         expect(phone.locator("[data-row]")).to_have_count(1)
         connect(phone, reconnect=True)
         expect(phone.locator("[data-row]")).to_have_count(2)
         phone.reload()
         expect(phone.get_by_role("button",name="Sync paused · Google Drive settings")).to_be_visible()
+        expect(phone.locator(".drive-indicator svg mask")).to_have_count(1)
         settings(phone)
         expect(phone.get_by_role("button", name="Disconnect Google Drive on this device")).to_be_visible()
         close_settings(phone)

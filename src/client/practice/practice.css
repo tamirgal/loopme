@@ -860,7 +860,8 @@ html:has(.pr) { background: var(--paper-root); }
   background: transparent; border-color: transparent; font-size: 13px; white-space: nowrap;
 }
 .pr .drive-indicator { padding-inline: 7px; }
-.pr .drive-indicator[data-attention="true"] { color: var(--time); border-color: var(--panel-line); }
+.pr .drive-indicator[data-connected="true"] { color: var(--time); }
+.pr .drive-indicator[data-attention="true"] { border-color: var(--panel-line); }
 .pr .drive-entry { width: 100%; padding: 8px 10px; color: var(--ink); border-color: var(--panel-line); text-align: start; }
 .drive-entry span:last-child { margin-inline-start: auto; color: var(--ink2); }
 .pr .drive-entry:hover, .pr .drive-indicator:hover { background: var(--field); border-color: var(--panel-line); }

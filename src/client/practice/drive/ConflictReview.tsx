@@ -7,6 +7,7 @@ import type { Decision } from './engine';
 import { ruleLabel } from '../routines';
 import { routineItemSchema } from '../routineSchema';
 function describe(value: Value, field?: string) {
+  if (field === 'loopSpeed' || field === 'listSpeed') return value === false ? (field === 'loopSpeed' ? 'Use list speed' : '1×') : Number(value) / 100 + '×';
   if (typeof value === 'string') {
     if (field === 'listRule') return ruleLabel(JSON.parse(value));
     if (field === 'listItems')
@@ -26,6 +27,8 @@ const typeOf = (c: Conflict) => (c.excessTags ? 'tags' : pathOf(c.key)[2]);
 const groupNames: Record<string, string> = {
   listName: 'List names',
   listRule: 'List defaults',
+  listSpeed: 'List speed',
+  loopSpeed: 'Loop speed',
   listItems: 'Passage order',
   listEntry: 'List entries',
   notes: 'Notes',

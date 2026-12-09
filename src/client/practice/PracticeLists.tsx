@@ -12,7 +12,7 @@ import { createLibraryEngine } from './players';
 import { metronome } from './metronomeEngine';
 import { RoutinePlayer, type Step } from './RoutinePlayer';
 import { EMPTY_QUERY, entryOf, searchLibrary, type LibraryEntry } from '../../shared/practiceLibrary';
-import { fmtTime, isPoint, recallOrder } from '../../shared/practice';
+import { FALLBACK_RATES, fmtTime, isPoint, recallOrder } from '../../shared/practice';
 import { namespace } from '../../shared/deployment';
 import { ListShareControl } from './ListShareControl';
 import { readRoutineLink, saveSharedRoutine, snapshotEntries } from './routineShare';
@@ -203,6 +203,49 @@ export function PracticeLists({ route }: { route: string }) {
       setRun({ steps, initial });
     }
   }
+  function changeSpeed(key: string | null, speed: number | undefined) {
+    const update = (routine: Routine) => {
+      const target = key === null ? routine : routine.items.find(item => item.key === key);
+      if (!target) return;
+      if (speed === undefined) delete target.speed;
+      else target.speed = speed;
+    };
+    if (shared || videoSession) {
+      const setCurrent = shared ? setAssignment : setDraft;
+      setCurrent(previous => {
+        if (!previous) return previous;
+        const next = structuredClone(previous);
+        update(next);
+        return next;
+      });
+      return;
+    }
+    void changeList(id, update).then(readLists).then(setLists)
+      .catch(e => setError(e instanceof Error ? e.message : 'Could not save practice speed.'));
+  }
+  const listSpeed = list?.speed ?? 1;
+  const rateOptions = FALLBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>);
+  function listSpeedControl() {
+    return <label className="routine-list-speed">List speed
+      <select aria-label="List speed" value={listSpeed} onChange={e => changeSpeed(null, Number(e.target.value))}>
+        {rateOptions}
+      </select>
+    </label>;
+  }
+  function loopSpeedControl(item: Routine['items'][number], label: string) {
+    return <select className="routine-loop-speed" data-override={item.speed !== undefined || undefined}
+      aria-label={label} value={item.speed ?? ''}
+      onChange={e => changeSpeed(item.key, e.target.value ? Number(e.target.value) : undefined)}>
+      <option value="">List speed ({listSpeed}×)</option>{rateOptions}
+    </select>;
+  }
+  function speedControls(key: string) {
+    const item = list?.items.find(entry => entry.key === key);
+    return <div className="routine-speeds">
+      {listSpeedControl()}
+      {item && <label>This loop{loopSpeedControl(item, 'This loop')}</label>}
+    </div>;
+  }
   async function saveCopy() {
     if (!assignment || busy.current) return;
     busy.current = true;
@@ -277,6 +320,8 @@ export function PracticeLists({ route }: { route: string }) {
                 </div>
                 {run ? (
                   <RoutinePlayer
+                    speedFor={key => list.items.find(item => item.key === key)?.speed ?? list.speed ?? 1}
+                    speedControls={speedControls}
                     videoSizeControl={<CompactVideoButton {...videoSize} />}
                     engine={engine}
                     steps={run.steps}
@@ -292,7 +337,8 @@ export function PracticeLists({ route }: { route: string }) {
                     }}
                   />
                 ) : (
-                  <div className="routine-actions">
+                  <div className="routine-actions routine-setup">
+                    {listSpeedControl()}
                     <button
                       className="pr-primary"
                       disabled={!hasLoops}
@@ -306,7 +352,7 @@ export function PracticeLists({ route }: { route: string }) {
                     </button>
                     {resumeLoop && <button onClick={() => start()}>Start over</button>}
                     {videoSession
-                      ? <ListDestination items={list.items} defaultName={list.name} rule={list.rule} label="Save to list" />
+                      ? <ListDestination items={list.items} defaultName={list.name} rule={list.rule} speed={list.speed} label="Save to list" />
                       : shared
                       ? <button disabled={saving} onClick={() => void saveCopy()}>{saving ? 'Saving…' : 'Save to My lists'}</button>
                       : <button onClick={openAdd}>＋ Add loops</button>}
@@ -347,7 +393,7 @@ export function PracticeLists({ route }: { route: string }) {
                       <li key={item.key} aria-current={run && resume === item.key ? 'step' : undefined}>
                         <span>{index + 1}</span>
                         <div>
-                          <strong>{name}</strong>
+                          <strong>{name}</strong>{run && item.speed !== undefined && <span className="routine-rate-mark"> {item.speed}×</span>}
                           <small>
                             {loop
                               ? (loop.videoTitle || loop.videoId) +
@@ -358,6 +404,7 @@ export function PracticeLists({ route }: { route: string }) {
                               : 'Source loop unavailable · skipped during practice'}
                           </small>
                         </div>
+                        {!run && loop && loopSpeedControl(item, 'Speed for ' + name)}
                         {editing ? (
                           <div className="routine-tools">
                             {loop && !item.source && !videoSession && <a className="routine-icon" aria-label={'Edit loop: ' + name} title={'Edit loop: ' + name} href={'#/video/' + loop.videoId + '?edit=' + encodeURIComponent(loop.loopId)}><PracticeActionIcon name="edit" /></a>}

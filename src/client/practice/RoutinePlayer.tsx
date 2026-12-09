@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { type LibraryEngine, type PlayerAdapter } from './players';
+import { nearestRate } from '../../shared/practice';
 import { metronome } from './metronomeEngine';
 import { ruleLabel, type Rule } from './routines';
 import type { LibraryEntry } from '../../shared/practiceLibrary';
@@ -13,6 +14,8 @@ export function RoutinePlayer({
   steps,
   initial,
   videoSizeControl,
+  speedFor,
+  speedControls,
   onPlayback,
   onPosition,
   onEnd,
@@ -21,6 +24,8 @@ export function RoutinePlayer({
   steps: Step[];
   initial: number;
   videoSizeControl?: ReactNode;
+  speedFor?: (key: string) => number;
+  speedControls?: (key: string) => ReactNode;
   onPlayback?: (videoId: string) => void;
   onPosition: (key: string) => void;
   onEnd: (complete: boolean) => void;
@@ -35,6 +40,17 @@ export function RoutinePlayer({
   const clock = useRef({ elapsed: 0, since: null as number | null, pass: 1, landed: false, generation: 0 });
   const callbacks = useRef({ onPosition, onEnd, onPlayback });
   callbacks.current = { onPosition, onEnd, onPlayback };
+  const getSpeed = useRef(speedFor);
+  getSpeed.current = speedFor;
+  const [fallbackSpeed, setFallbackSpeed] = useState<number | null>(null);
+  function applySpeed() {
+    const player = adapter.current;
+    if (!player) return;
+    const requested = getSpeed.current?.(steps[current.current].loop.key) ?? 1;
+    const rate = nearestRate(player.getRates(), requested);
+    if (player.getRate() !== rate) player.setRate(rate);
+    setFallbackSpeed(rate === requested ? null : rate);
+  }
   function stopClock() {
     const c = clock.current;
     if (c.since !== null) c.elapsed += performance.now() - c.since;
@@ -66,7 +82,7 @@ export function RoutinePlayer({
     if (!alreadyRequested) engine.audition(loop.videoId, loop.startMs, true);
     let recordedPlayback = false;
     adapter.current = engine.attach(loop.videoId, {
-      onReady() {},
+      onReady: applySpeed,
       onError(_kind, msg) {
         stopClock();
         setPlaying(false);
@@ -78,6 +94,7 @@ export function RoutinePlayer({
         setPlaying(active);
         if (!active && adapter.current?.getState() === 2) recordedPlayback = false;
         if (active) {
+          applySpeed();
           if (!recordedPlayback) {
             recordedPlayback = true;
             callbacks.current.onPlayback?.(loop.videoId);
@@ -96,6 +113,7 @@ export function RoutinePlayer({
         if (clock.current.landed && clock.current.generation === generation) boundary();
       },
     });
+    applySpeed();
   }
   function boundary() {
     const c = clock.current,
@@ -133,6 +151,8 @@ export function RoutinePlayer({
     };
   }, [engine, initial, steps]);
   const { loop, rule } = steps[index];
+  const requestedSpeed = speedFor?.(loop.key) ?? 1;
+  useEffect(applySpeed, [requestedSpeed, index]);
   return (
     <section className="routine-session">
       <small>
@@ -168,6 +188,8 @@ export function RoutinePlayer({
         <button onClick={() => callbacks.current.onEnd(false)}>End practice</button>
         {videoSizeControl}
       </div>
+      {speedControls?.(loop.key)}
+      {fallbackSpeed !== null && <small role="status">This video supports {fallbackSpeed}× as the closest speed.</small>}
       <small>Up next · {steps[index + 1]?.loop.name ?? 'End of routine'}</small>
     </section>
   );

@@ -40,7 +40,7 @@ it('opens, saves and re-shares a standalone practice-list link with order and ru
   vi.stubGlobal('Blob', StreamBlob);
   const list: Routine = {
     id: 'example',
-    name: 'Two passages',
+    name: 'Two passages', speed: 0.75,
     rule: { mode: 'passes', count: 3 },
     items: [
       {
@@ -50,7 +50,7 @@ it('opens, saves and re-shares a standalone practice-list link with order and ru
       },
       {
         key: 'second',
-        name: 'Coda',
+        name: 'Coda', speed: 0.5,
         rule: { mode: 'manual' },
         source: { videoId: 'bbbbbbbbbbb', videoTitle: 'Etude', startMs: 300, endMs: 900 },
       },
@@ -59,6 +59,8 @@ it('opens, saves and re-shares a standalone practice-list link with order and ru
   const share = (r: Routine) => routineLink(r, new Map(snapshotEntries(r).map((e) => [e.key, e])));
   const received = await readRoutineLink(new URL(await share(list)).hash);
   expect(received.items.map((i) => i.name)).toEqual(['Intro', 'Coda']);
+  expect(received.speed).toBe(0.75);
+  expect(received.items.map(i => i.speed)).toEqual([undefined, 0.5]);
   expect(received.rule).toEqual(list.rule);
   expect(received.items[1].rule).toEqual({ mode: 'manual' });
   expect(received.items.map((i) => i.source)).toEqual(list.items.map((i) => i.source));

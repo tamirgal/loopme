@@ -743,11 +743,13 @@ describe('practice lists across Drive clients', () => {
       await b.sync();
       expect((await b.read()).lists).toEqual([routine()]);
       await a.edit((l) => {
+        l.lists![0].speed = 0.75;
         l.lists![0].name = 'Daily';
         l.lists![0].items.reverse();
       });
       await b.edit((l) => {
         l.lists![0].rule = { mode: 'manual' };
+        l.lists![0].items[0].speed = 0.5;
         l.lists![0].items[0].rule = { mode: 'passes', count: 5 };
       });
       await a.sync();
@@ -755,6 +757,8 @@ describe('practice lists across Drive clients', () => {
       await a.sync();
       await c.sync();
       const result = (await c.read()).lists![0];
+      expect(result.speed).toBe(0.75);
+      expect(result.items[1].speed).toBe(0.5);
       expect(result.name).toBe('Daily');
       expect(result.rule.mode).toBe('manual');
       expect(result.items.map((i) => i.name)).toEqual(['Solo', 'Verse']);

@@ -122,7 +122,7 @@ export function planRecovery(
     const describe = (l: typeof list) =>
       [
         l.name,
-        ruleLabel(l.rule),
+        ruleLabel(l.rule) + ' · ' + (l.speed ?? 1) + '×',
         ...l.items.map(
           (item, i) => i + 1 + '. ' + item.name + (item.rule ? ' · ' + ruleLabel(item.rule) : ''),
         ),

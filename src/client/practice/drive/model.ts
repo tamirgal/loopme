@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ruleSchema, routineItemSchema, routineSchema, type Routine } from '../routineSchema';
+import { speedSchema, ruleSchema, routineItemSchema, routineSchema, type Routine } from '../routineSchema';
 import type { Backup } from '../api';
 import { MIN_LOOP_MS, newPracticeVideo } from '../../../shared/practice';
 import { normalizeTag, MAX_TAGS } from '../../../shared/practiceLibrary';
@@ -7,6 +7,8 @@ import { normalizeTag, MAX_TAGS } from '../../../shared/practiceLibrary';
 export const listEntity = (id: string) => '@list:' + id;
 export const isListEntity = (id: string) => id.startsWith('@list:');
 type Field =
+  | 'listSpeed'
+  | 'loopSpeed'
   | 'listName'
   | 'listRule'
   | 'listItems'
@@ -34,6 +36,8 @@ const pathSchema = z.tuple(
     z.string().refine((key) => /^[\w-]{11}$/.test(key) || (isListEntity(key) && key.length > 6)),
     z.string().min(1).nullable(),
     z.enum([
+      'listSpeed',
+      'loopSpeed',
       'listEntry',
       'listName',
       'listRule',
@@ -76,6 +80,7 @@ const keyOf = (v: string, i: string | null, f: Field, t?: string) =>
   JSON.stringify(t === undefined ? [v, i, f] : [v, i, f, t]);
 export function editFileKind(key: string) {
   const [entity, , field] = pathOf(key);
+  if (field === 'listSpeed' || field === 'loopSpeed') return 'speed-edits';
   if (field === 'lastOpenedAt') return 'activity-edits';
   return isListEntity(entity) ? 'list-edits' : 'edits';
 }
@@ -91,10 +96,12 @@ export function validateBatch(raw: unknown): Batch {
     let valid =
       (isListEntity(p[0])
         ? item === null &&
-          ['present', 'listName', 'listRule', 'listItems', 'listEntry'].includes(field)
+          ['present', 'loopSpeed', 'listSpeed', 'listName', 'listRule', 'listItems', 'listEntry'].includes(field)
         : (item === null ? videoFields : itemFields).includes(field)) &&
-      p.length === (field === 'tag' || field === 'listEntry' ? 4 : 3);
-    if (field === 'listRule')
+      p.length === (field === 'tag' || field === 'loopSpeed' || field === 'listEntry' ? 4 : 3);
+    if (field === 'listSpeed' || field === 'loopSpeed')
+      valid &&= (field !== 'loopSpeed' || !!tag) && (value === false || (typeof value === 'number' && speedSchema.safeParse(value / 100).success));
+    else if (field === 'listRule')
       valid &&= typeof value === 'string' && ruleSchema.safeParse(JSON.parse(value)).success;
     else if (field === 'listItems')
       valid &&=
@@ -150,11 +157,14 @@ export function project(b: Backup): Projection {
   for (const list of b.lists ?? []) {
     const entity = listEntity(list.id);
     fields.set(keyOf(entity, null, 'present'), true);
-    for (const item of list.items)
+    if (list.speed !== undefined) fields.set(keyOf(entity, null, 'listSpeed'), list.speed * 100);
+    for (const { speed, ...item } of list.items) {
+      if (speed !== undefined) fields.set(keyOf(entity, null, 'loopSpeed', item.key), speed * 100);
       fields.set(
         keyOf(entity, null, 'listEntry', item.key),
         JSON.stringify(routineItemSchema.parse(item)),
       );
+    }
     fields.set(keyOf(entity, null, 'listName'), list.name);
     fields.set(keyOf(entity, null, 'listRule'), JSON.stringify(ruleSchema.parse(list.rule)));
     fields.set(
@@ -176,7 +186,7 @@ export function makeBatch(
     if (same(value, before.get(key))) continue;
     const [video, item, field] = pathOf(key);
     const present = keyOf(video, item, 'present');
-    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry')
+    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed')
       continue;
     if (field === 'lastOpenedAt') {
       // A visit neither restores a deleted video nor supersedes a newer visit.
@@ -277,7 +287,10 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     const [v, i, field, t] = pathOf(key);
     if (field === 'listEntry' && typeof value === 'string' && t) {
       const entries = listEntries.get(v) ?? new Map();
-      entries.set(t, routineItemSchema.parse(JSON.parse(value)));
+      const item = routineItemSchema.parse(JSON.parse(value));
+      const speed = chosen.get(keyOf(v, null, 'loopSpeed', t));
+      if (typeof speed === 'number') item.speed = speed / 100;
+      entries.set(t, item);
       listEntries.set(v, entries);
     }
     if (field === 'tag' && value && t) {
@@ -300,6 +313,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
         routineSchema.parse({
           id: videoId.slice(6),
           name: get('listName'),
+          ...(get('listSpeed') ? { speed: Number(get('listSpeed')) / 100 } : {}),
           rule: JSON.parse(String(get('listRule'))),
           items: [...order].flatMap((key) => entries.get(key) ?? []),
         }),
@@ -372,6 +386,8 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
         (chosen.get(keyOf(v, null, 'listName')) || v.slice(6)) +
         ' · ' +
         ({
+          listSpeed: 'list speed',
+          loopSpeed: 'speed for ' + (listEntries.get(v)?.get(pathOf(c.key)[3] ?? '')?.name ?? 'loop'),
           listName: 'name',
           listRule: 'advance rule',
           listItems: 'passage order',

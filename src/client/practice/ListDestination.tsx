@@ -9,9 +9,10 @@ interface Props {
   compact?: boolean;
   defaultName?: string;
   rule?: Rule;
+  speed?: number;
 }
 
-export function ListDestination({ items, label, compact, defaultName = '', rule }: Props) {
+export function ListDestination({ items, label, compact, defaultName = '', rule, speed }: Props) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<Routine[]>();
   const [target, setTarget] = useState('');
@@ -47,7 +48,9 @@ export function ListDestination({ items, label, compact, defaultName = '', rule 
     try {
       await changeList(target || crypto.randomUUID(), list => {
         if (!target && rule) list.rule = rule;
-        appendItems(list, items, target ? rule : undefined);
+        if (!target && speed !== undefined) list.speed = speed;
+        const preserveSpeed = target && rule && (speed ?? 1) !== (list.speed ?? 1);
+        appendItems(list, preserveSpeed ? items.map(item => ({ ...item, speed: item.speed ?? speed ?? 1 })) : items, target ? rule : undefined);
       }, target ? undefined : name.trim());
       setNotice('Saved to ' + (destination?.name ?? name.trim()));
       setOpen(false);

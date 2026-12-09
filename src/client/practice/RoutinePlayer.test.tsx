@@ -9,7 +9,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
-function setup(rule: Rule) {
+function setup(rule: Rule, speedFor?: (key: string) => number) {
   vi.useFakeTimers();
   let ev: PlayerEvents,
     time = 1000,
@@ -17,6 +17,9 @@ function setup(rule: Rule) {
     video = 'first';
   const adapter = {
     destroy: vi.fn(),
+    getRates: () => [0.5, 0.75, 1, 1.5],
+    getRate: () => 1,
+    setRate: vi.fn(),
     getLoadedVideoId: () => video,
     getTimeMs: () => time,
     getState: () => state,
@@ -40,7 +43,7 @@ function setup(rule: Rule) {
     loop: { name: id, key: id, videoId: id, startMs: 1000, endMs: 3000 } as LibraryEntry,
   }));
   render(
-    <RoutinePlayer engine={engine} steps={steps} initial={0} onPosition={() => {}} onEnd={() => {}} />,
+    <RoutinePlayer speedFor={speedFor} engine={engine} steps={steps} initial={0} onPosition={() => {}} onEnd={() => {}} />,
   );
   const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
   function play(active: boolean) {
@@ -60,6 +63,12 @@ describe('routine playback', () => {
     const t = setup({ mode: 'once' });
     t.pass();
     expect(t.engine.audition).toHaveBeenCalledWith('second', 1000, true);
+  });
+  it('applies an override and returns to list speed when the queue advances', () => {
+    const t = setup({ mode: 'once' }, key => key === 'first' ? 0.5 : 0.75);
+    expect(t.adapter.setRate).toHaveBeenLastCalledWith(0.5);
+    t.pass();
+    expect(t.adapter.setRate).toHaveBeenLastCalledWith(0.75);
   });
   it('counts passes before switching videos', () => {
     const t = setup({ mode: 'passes', count: 2 });

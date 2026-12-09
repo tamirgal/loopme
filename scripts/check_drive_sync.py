@@ -343,6 +343,28 @@ def run(browser, url, trial=False):
         laptop.get_by_role("button", name="Delete list").click()
         laptop.get_by_role("dialog").get_by_role("button", name="Delete list").click()
         expect(remote_list).to_have_count(0, timeout=35000)
+        # Practice speeds travel with the list and its loop, including removal of an override.
+        laptop.goto(url + "#/video/bbbbbbbbbbb?sim=1")
+        laptop.locator(".pr-timing summary").click()
+        for field, value in [("a-field", "1"), ("b-field", "5")]:
+            control = laptop.get_by_test_id(field)
+            control.fill(value)
+            control.press("Enter")
+        laptop.get_by_test_id("save-loop").click()
+        laptop.get_by_role("link", name="Practice all loops").click()
+        laptop.get_by_role("button", name="Save to list").click()
+        laptop.get_by_label("List name").fill("Speed study")
+        laptop.get_by_role("button", name="Create list").click()
+        laptop.get_by_role("link", name="My lists").click()
+        for page in [laptop, phone]:
+            page.get_by_role("button", name="Speed study").click(timeout=35000)
+            page.get_by_role("button", name="Start practice").click()
+        laptop.get_by_label("List speed", exact=True).select_option("0.75")
+        laptop.get_by_label("This loop", exact=True).select_option("0.5")
+        expect(phone.get_by_label("List speed", exact=True)).to_have_value("0.75", timeout=35000)
+        expect(phone.get_by_label("This loop", exact=True)).to_have_value("0.5", timeout=35000)
+        phone.get_by_label("This loop", exact=True).select_option("")
+        expect(laptop.get_by_label("This loop", exact=True)).to_have_value("", timeout=35000)
         # A foreground Home page follows practice on the other device, in both directions.
         for player, observer, video_id in [(phone, laptop, "bbbbbbbbbbb"), (laptop, phone, "aaaaaaaaaaa")]:
             observer.goto(url + "#/")

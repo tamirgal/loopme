@@ -59,7 +59,7 @@ export function loadGoogle() {
   });
   return loading;
 }
-export function authorize(linkedEmail?: string) {
+export function authorize(linkedEmail?: string, quiet = false) {
   return new Promise<Token>((resolve, reject) => {
     const api = oauth();
     if (!api) {
@@ -78,7 +78,7 @@ export function authorize(linkedEmail?: string) {
             : reject(new Error('Drive access was not granted.')),
         error_callback: () => reject(new Error('Google sign-in was closed or blocked.')),
       })
-      .requestAccessToken({ prompt: linkedEmail ? '' : 'select_account' });
+      .requestAccessToken({ prompt: quiet ? 'none' : linkedEmail ? '' : 'select_account' });
   });
 }
 

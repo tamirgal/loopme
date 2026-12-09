@@ -58,6 +58,7 @@ export interface Transport {
 export interface SyncState {
   account: Account;
   enabled: boolean;
+  reconnectOnOpen?: boolean;
   session: string;
   lastSync: number | null;
   compact?: { library: string; generation: number; revision: string };

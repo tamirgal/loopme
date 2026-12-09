@@ -886,6 +886,9 @@ html:has(.pr) { background: var(--paper-root); }
 .drive-panel .drive-primary { background: var(--amber); color: var(--accent-ink); border-color: var(--time); font-weight: 650; }
 .drive-panel .drive-close { margin-inline-start: auto; display:grid; place-items:center; min-width:40px; border:0; background:transparent; }
 .drive-panel footer { border-top: 1px solid var(--panel-line); margin-top: 20px; padding-top:12px; justify-content:space-between; }
+.drive-panel .drive-reconnect { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; cursor: pointer; font-size: 14px; }
+.drive-reconnect input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--amber); }
+.drive-panel .drive-reconnect + footer { margin-top: 4px; }
 .drive-panel footer small { margin:0; font-size:12px; }
 .drive-panel a { color: var(--ink); }
 .drive-panel fieldset { min-width:0; border:0; padding:0; margin:16px 0; }

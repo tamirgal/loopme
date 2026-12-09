@@ -156,6 +156,7 @@ export function DriveBar({
     session.current = null;
     signing.current?.abort();
     signing.current = null;
+    setStage('closed');
   };
   const sync = useCallback(async () => {
     const current = session.current;
@@ -271,16 +272,33 @@ export function DriveBar({
       setStage('closed');
     }
   }
-  async function connect() {
+  const connect = useCallback(async (email?: string, startupSession?: string) => {
+    if (signing.current || session.current) return;
     setStage('connecting');
     const controller = new AbortController();
     signing.current = controller;
+    // A browser may leave a background popup unanswered. Keep manual reconnect available.
+    const timeout = startupSession ? window.setTimeout(() => {
+      if (signing.current !== controller || session.current) return;
+      controller.abort();
+      signing.current = null;
+      setStage('closed');
+    }, 20000) : undefined;
     try {
-      const token = await authorize(state?.account.email);
+      if (startupSession) {
+        await loadGoogle();
+        controller.signal.throwIfAborted();
+        googleReady.current = true;
+        const saved = await store.state();
+        controller.signal.throwIfAborted();
+        if (!saved?.enabled || !saved.reconnectOnOpen || saved.session !== startupSession) return;
+      }
+      const token = await authorize(email, !!startupSession);
       controller.signal.throwIfAborted();
       const drive = new GoogleDrive(token.access_token, controller.signal),
         account = await drive.account();
       const old = await store.state();
+      if (startupSession && (!old?.enabled || !old.reconnectOnOpen || old.session !== startupSession)) return;
       bind(old, account);
       if (!old) {
         const local = await exportBackup(),
@@ -303,6 +321,7 @@ export function DriveBar({
         controller.signal.throwIfAborted();
         if (previous?.session !== old?.session)
           throw new Error('The Drive connection changed in another tab. Try again.');
+        if (startupSession && !previous?.reconnectOnOpen) throw new Error('Reconnect on open is off.');
         const s = bind(previous, account);
         if (previous?.enabled) s.session = previous.session;
         return { state: s, result: s.session };
@@ -321,18 +340,57 @@ export function DriveBar({
       await refresh();
       await sync();
     } catch (e) {
-      if (!controller.signal.aborted) setMessage((e as Error).message);
+      if (!controller.signal.aborted && !startupSession) setMessage((e as Error).message);
     } finally {
-      signing.current = null;
-      setPreview(null);
-      setStage('closed');
+      clearTimeout(timeout);
+      if (signing.current === controller) {
+        signing.current = null;
+        setPreview(null);
+        setStage('closed');
+      }
+    }
+  }, [refresh, sync]);
+  useEffect(() => {
+    if (!clientId) return;
+    let cancelled = false;
+    function tryOnOpen() {
+      if (document.hidden || !navigator.onLine) return;
+      removeListeners();
+      void store.state().then((saved) => {
+        if (!cancelled && saved?.enabled && saved.reconnectOnOpen)
+          void connect(saved.account.email, saved.session);
+      }).catch(() => {});
+    }
+    function removeListeners() {
+      document.removeEventListener('visibilitychange', tryOnOpen);
+      window.removeEventListener('online', tryOnOpen);
+    }
+    document.addEventListener('visibilitychange', tryOnOpen);
+    window.addEventListener('online', tryOnOpen);
+    tryOnOpen();
+    return () => {
+      cancelled = true;
+      removeListeners();
+    };
+  }, [connect]);
+
+  async function setReconnectOnOpen(enabled: boolean) {
+    setState((s) => s && { ...s, reconnectOnOpen: enabled });
+    try {
+      await store.update((s) => {
+        if (!s?.enabled) throw new Error('Reconnect Google Drive to change this setting.');
+        return { state: { ...s, reconnectOnOpen: enabled }, result: null };
+      });
+      notify('settings');
+    } finally {
+      await refresh();
     }
   }
   async function disconnect() {
     stop();
     await store.update((s) => {
       if (!s) throw new Error('No Drive account linked.');
-      return { state: { ...s, enabled: false, session: crypto.randomUUID() }, result: null };
+      return { state: { ...s, enabled: false, reconnectOnOpen: false, session: crypto.randomUUID() }, result: null };
     });
     notify('off');
     setStage('closed');
@@ -357,7 +415,7 @@ export function DriveBar({
       : state?.recovery
         ? 'Review this device'
         : !active || message
-          ? 'Sync paused'
+          ? stage === 'connecting' ? 'Connecting' : 'Sync paused'
           : conflicts
             ? 'Review edits'
             : pending
@@ -431,7 +489,11 @@ export function DriveBar({
     setAnchor(null);
     approval.current?.(false);
     approval.current = null;
-    if (signing.current && !session.current) signing.current.abort();
+    if (signing.current && !session.current) {
+      signing.current.abort();
+      signing.current = null;
+      setStage('closed');
+    }
     setPreview(null);
   }
   return (
@@ -550,7 +612,9 @@ export function DriveBar({
                     : !online
                       ? 'Changes will sync when you’re back online.'
                       : !active
-                        ? 'Reconnect to sync changes from this device.'
+                        ? stage === 'connecting'
+                          ? 'Checking your Drive connection…'
+                          : 'Reconnect to sync changes from this device.'
                         : state.lastSync
                           ? 'Last synced ' + new Date(state.lastSync).toLocaleString()
                           : 'First sync pending.'}
@@ -572,7 +636,7 @@ export function DriveBar({
               <button
                 className="drive-primary"
                 disabled={stage === 'loading' || stage === 'connecting'}
-                onClick={() => handle(googleReady.current ? connect : prepare)}
+                onClick={() => handle(googleReady.current ? () => connect(state?.account.email) : prepare)}
               >
                 {stage === 'loading'
                   ? 'Loading Google sign-in…'
@@ -626,15 +690,28 @@ export function DriveBar({
         )}
         {message && <p role="alert">{message}</p>}
         {state?.enabled && !preview && (
-          <footer>
-            <button
-              aria-label="Disconnect Google Drive on this device"
-              onClick={() => handle(disconnect)}
-            >
-              Disconnect
-            </button>
-            <small>Applies to this device</small>
-          </footer>
+          <>
+            <label className="drive-reconnect">
+              <input
+                type="checkbox"
+                checked={!!state.reconnectOnOpen}
+                onChange={(event) => {
+                  const enabled = event.currentTarget.checked;
+                  handle(() => setReconnectOnOpen(enabled));
+                }}
+              />
+              <span>Try to reconnect when LoopMe opens</span>
+            </label>
+            <footer>
+              <button
+                aria-label="Disconnect Google Drive on this device"
+                onClick={() => handle(disconnect)}
+              >
+                Disconnect
+              </button>
+              <small>Applies to this device</small>
+            </footer>
+          </>
         )}
         {state && !state.enabled && (
           <footer>

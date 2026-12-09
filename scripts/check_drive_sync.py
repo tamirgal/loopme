@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 GIS = """window.google={accounts:{oauth2:{initTokenClient(options){return {requestAccessToken(request){
   window.lastGoogleRequest = [options.login_hint || null, request.prompt];
+  if (request.prompt === 'none' && window.blockStartup) {
+    options.error_callback({type:'popup_failed_to_open'});
+    return;
+  }
   options.callback({access_token:'synthetic',scope:options.scope,expires_in:3600})
 }}}}}};"""
 
@@ -235,6 +239,20 @@ def run(browser, url, trial=False):
         expect(phone.locator("[data-row]")).to_have_count(1)
         settings(phone)
         check_dropdown(phone, phone.locator(".drive-indicator"))
+        preference = phone.get_by_role("checkbox", name="Try to reconnect when LoopMe opens")
+        expect(preference).not_to_be_checked()
+        preference.click()
+        expect(preference).to_be_checked()
+        phone.wait_for_function("Object.entries(localStorage).some(([k,v]) => k.endsWith(':drive-event') && v.startsWith('settings:'))")
+        phone.reload()
+        expect(phone.locator(".drive-indicator")).to_have_text("Synced")
+        assert phone.evaluate("window.lastGoogleRequest") == ["player@example.test", "none"]
+        phone.add_init_script("window.blockStartup = true")
+        phone.reload()
+        phone.wait_for_function("window.lastGoogleRequest?.[1] === 'none'")
+        expect(phone.get_by_role("dialog")).to_have_count(0)
+        connect(phone, reconnect=True)
+        settings(phone)
         phone.mouse.click(2, 2)
         expect(phone.get_by_role("dialog")).to_have_count(0)
         settings(phone)
@@ -244,6 +262,7 @@ def run(browser, url, trial=False):
         phone.reload()
         expect(phone.get_by_role("button",name="Sync off · Google Drive settings")).to_be_visible()
         expect(phone.get_by_role("button", name="Sync off · Google Drive settings")).to_be_in_viewport()
+        assert phone.evaluate("window.lastGoogleRequest") is None
         laptop.goto(url+"#/video/bbbbbbbbbbb?sim=1")
         laptop.get_by_test_id("save-loop").click()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(1)

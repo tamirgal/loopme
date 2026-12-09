@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { type LibraryEngine, type PlayerAdapter } from './players';
 import { metronome } from './metronomeEngine';
 import { ruleLabel, type Rule } from './routines';
@@ -12,12 +12,14 @@ export function RoutinePlayer({
   engine,
   steps,
   initial,
+  videoSizeControl,
   onPosition,
   onEnd,
 }: {
   engine: LibraryEngine;
   steps: Step[];
   initial: number;
+  videoSizeControl?: ReactNode;
   onPosition: (key: string) => void;
   onEnd: (complete: boolean) => void;
 }) {
@@ -156,6 +158,7 @@ export function RoutinePlayer({
         </button>
         <button onClick={() => enter(index + 1)}>Next →</button>
         <button onClick={() => callbacks.current.onEnd(false)}>End practice</button>
+        {videoSizeControl}
       </div>
       <small>Up next · {steps[index + 1]?.loop.name ?? 'End of routine'}</small>
     </section>

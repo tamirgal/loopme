@@ -1,3 +1,4 @@
+import { ListDestination } from './ListDestination';
 import { PracticeNav } from './PracticeNav';
 import { ShareButton } from './ShareVideo';
 import { namespace, routeSearch } from '../../shared/deployment';
@@ -281,7 +282,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                     </span>
                     {note && <span className="pr-lrow-note">{note}</span>}
                   </button>
-                  {active && e.kind === 'loop' && <a href={'#/lists?add='+encodeURIComponent(e.key)}>Add to list</a>}
+                  {active && e.kind === 'loop' && <ListDestination label="Add to list" items={[{ key: e.key, name: e.name }]} />}
                   <ShareButton videoId={e.videoId} passage={{ id: e.loopId, name: e.name }} /></div>
                   {e.tags.length > 0 && (
                     <div className="pr-tagrow pr-lrow-tags">{e.tags.map((t) => (

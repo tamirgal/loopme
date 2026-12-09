@@ -7,7 +7,8 @@ import { ThemePicker, useThemeAttrs, useThemeRoot } from './theme';
 
 export function PracticeTools({ fallback }: { fallback?: string }) {
   const path = location.hash.split('?')[0];
-  const parent = path.startsWith('#/lists/') || path.startsWith('#/assignment/') ? '#/lists' : '#/';
+  const parent = path.startsWith('#/practice-video/') ? '#/video/' + path.split('/')[2]
+    : path.startsWith('#/lists/') || path.startsWith('#/assignment/') ? '#/lists' : '#/';
   const theme = useThemeAttrs();
   useThemeRoot();
   useEffect(() => {

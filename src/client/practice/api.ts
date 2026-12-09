@@ -160,6 +160,7 @@ export const exportBackup = () => transaction('readonly',async tx=>libraryBackup
   tx.objectStore('videos').getAll(),tx.objectStore('items').getAll(),tx.objectStore('lists').getAll()
 ])));
 export const readLists=()=>transaction('readonly',tx=>tx.objectStore('lists').getAll());
+export const deleteList = (id: string) => transaction('readwrite', tx => tx.objectStore('lists').delete(id));
 export async function changeList(id:string,change:(list:Routine)=>void,initial?:string|Routine){
   return transaction('readwrite',async tx=>{
     const store=tx.objectStore('lists');

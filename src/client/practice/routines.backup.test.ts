@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { readRoutineLink, routineLink, saveSharedRoutine, snapshotEntries } from './routineShare';
-import type { Routine } from './routines';
+import { appendItems, type Routine } from './routines';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Blob as StreamBlob } from 'node:buffer';
 
@@ -65,4 +65,24 @@ it('opens, saves and re-shares a standalone practice-list link with order and ru
   await saveSharedRoutine(received);
   const saved = (await readLists()).find((l) => l.id === received.id)!;
   expect(await readRoutineLink(new URL(await share(saved)).hash)).toEqual(received);
+});
+
+it('appends a video queue once and preserves each list’s playback rules', () => {
+  const list: Routine = {
+    id: 'daily', name: 'Daily', rule: { mode: 'manual' },
+    items: [{ key: 'a', name: 'First' }],
+  };
+  const queue: Routine['items'] = [
+    { key: 'b', name: 'Second' },
+    { key: 'a', name: 'First' },
+    { key: 'c', name: 'Third', rule: { mode: 'passes', count: 2 } },
+  ];
+  appendItems(list, queue, { mode: 'once' });
+  appendItems(list, queue, { mode: 'once' });
+  expect(list.rule).toEqual({ mode: 'manual' });
+  expect(list.items).toEqual([
+    { key: 'a', name: 'First' },
+    { key: 'b', name: 'Second', rule: { mode: 'once' } },
+    queue[2],
+  ]);
 });

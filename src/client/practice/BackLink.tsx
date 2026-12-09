@@ -11,6 +11,7 @@ export function markNavigation(previous: string | null) {
 
 function destination(hash: string) {
   const path = hash.split('?')[0];
+  if (path.startsWith('#/practice-video/')) return 'video practice';
   if (path.startsWith('#/assignment/')) return 'shared list';
   if (path === '#/lists') return 'My lists';
   if (path.startsWith('#/lists/')) return 'practice list';

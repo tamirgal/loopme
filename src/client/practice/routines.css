@@ -204,3 +204,68 @@
 @media (max-width: 600px) {
   .routine-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 }
+
+.routine-edit-actions, .routine-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.routine-edit-actions { margin-bottom: 12px; }
+.pr-session-credits {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.pr-session-share:empty { display: none; }
+.pr .pr-session-share > button { border-color: var(--char-line); }
+.pr-session-share > small { order: 1; flex-basis: 100%; color: var(--char-ink); }
+.pr .pr-practice-video {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--time);
+  text-underline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .routine-queue li:has(.routine-tools) { flex-wrap: wrap; }
+  .routine-tools { flex-basis: 100%; padding-left: 20px; }
+}
+.pr .routine-dialog button {
+  background: var(--field);
+  border-color: var(--panel-line);
+  color: var(--ink);
+  min-height: 44px;
+}
+.pr .routine-dialog button.pr-primary { background: var(--amber); color: var(--accent-ink); }
+.pr .routine-dialog button:hover { color: var(--ink); background: var(--field-soft); }
+
+.pr .routine-icon, .routine-edit-actions button, .pr .pr-add-list,
+.pr .pr-session-share .pr-session-youtube {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+}
+.pr .routine-tools .routine-icon {
+  width: 44px;
+  padding: 0;
+  border: 1px solid var(--panel-line);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--ink);
+}
+.pr .routine-tools .routine-icon:hover:not(:disabled) { background: var(--field-soft); }
+.routine-remove-help { color: var(--ink2); font-size: 14px; margin: 8px 0 12px; }
+.pr-session-heading { container-type: inline-size; }
+.pr .pr-session-share .pr-session-youtube { padding: 0; color: var(--char-ink2); border-radius: 8px; }
+.pr .pr-session-share .pr-session-youtube:hover { background: var(--char-line); color: var(--char-ink); }
+.pr .pr-session-share .pr-quick-share button { min-width: 44px; min-height: 44px; }
+@container (max-width: 270px) {
+  .pr-session-share { gap: 4px; }
+  .pr-add-list span { display: none; }
+  .pr .pr-add-list { padding: 0; }
+}

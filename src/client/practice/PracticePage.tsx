@@ -1,3 +1,6 @@
+import { CompactVideoButton, useCompactVideo } from './CompactVideo';
+import { PracticeActionIcon } from './PracticeActionIcon';
+import { ListDestination } from './ListDestination';
 import { PracticeNav } from './PracticeNav';
 import { PracticeLists } from './PracticeLists';
 import { ShareButton } from './ShareVideo';
@@ -23,7 +26,7 @@ import { usePracticeSession } from './usePracticeSession';
 
 /** `#/` = landing; `#/video/<videoId>` = the player. `?sim=1` swaps in the simulated player (tests only). */
 export function PracticePage({ videoId, navigate, route }: { route?: string; videoId: string | null; navigate: (p: string) => void }) {
-  if (route?.startsWith('#/assignment/')) return <PracticeLists key={route} route={route}/>;
+  if (route?.startsWith('#/practice-video/') || route?.startsWith('#/assignment/')) return <PracticeLists key={route} route={route}/>;
   if (route && /^#\/lists(?:[/?]|$)/.test(route)) return <PracticeLists key={route} route={route}/>;
   if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
   if (videoId === LIBRARY_ID) return <Library key={route} navigate={navigate} Player={PlayerView} />;   // `library` is not an 11-character video id, so it can never collide with one
@@ -182,6 +185,7 @@ export interface PlayerViewProps { snapshot?: PracticeVideo; shareActions?: Reac
  */
 function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = null, navigate, embedded = false, audition = null, onMissing, onPlayback }: PlayerViewProps) {
   const videoId = videoIdOrNull ?? '';
+  const videoSize = useCompactVideo();
   const mirrorKey = namespace + ':mirror:' + videoId;
   const [mirrored, setMirrored] = useState(false);
   useLayoutEffect(() => {
@@ -319,20 +323,26 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
       {simDur > 0 && !embedded && <p className="pr-sim" role="status">Simulated player (?sim=1) — a test clock, not YouTube.</p>}
 
       <div className="pr-layout">
-        <section className="pr-stage" aria-label="Player">
+        <section className="pr-stage" data-compact={!embedded && videoSize.compact || undefined} aria-label="Player">
           {!embedded && <header className="pr-session-heading">
             <div className="pr-session-kind">{passage ? (isPoint(passage) ? 'Bookmark' : 'Loop') : 'Practice session'}
               {passage && <span> · {fmtTime(passage.startMs, true)}{passage.endMs !== null && ` – ${fmtTime(passage.endMs, true)}`}</span>}
             </div>
             <h1>{passage?.name || title}</h1>
             {passage?.name && <p className="pr-session-source">{title}</p>}
-            {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
-            <a className="pr-session-youtube" href={watchUrl(videoId)} target="_blank" rel="noreferrer">Open on YouTube ↗</a>
-            {passage && s.video && <div className="pr-session-share">
-              {!snapshot && !passage.id.startsWith('tmp-') && !isPoint(passage) && <a href={'#/lists?add='+encodeURIComponent(videoId+':'+passage.id)}>Add to list</a>}
-              <ShareButton key={passage.id} videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={passage}
-                actionLabel={isPoint(passage) ? 'current bookmark' : 'current loop'} />
-            </div>}
+            <div className="pr-session-credits">
+              {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
+            </div>
+            <div className="pr-session-share">
+              {passage && !snapshot && !passage.id.startsWith('tmp-') && !isPoint(passage) &&
+                <ListDestination compact key={'list-' + passage.id} label="Add to list" items={[{ key: videoId + ':' + passage.id, name: passage.name }]} />}
+              {passage && s.video && <ShareButton compact key={passage.id} videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={passage}
+                actionLabel={isPoint(passage) ? 'current bookmark' : 'current loop'} />}
+              <a className="pr-session-youtube" href={watchUrl(videoId)} target="_blank" rel="noreferrer"
+                aria-label="Open on YouTube (opens in a new tab)" title="Open on YouTube (opens in a new tab)">
+                <PracticeActionIcon name="youtube" />
+              </a>
+            </div>
           </header>}
           <div className="pr-video">
             <div ref={s.hostRef} className={mirrored ? "pr-video-host mirrored" : "pr-video-host"} data-testid="video-host" />
@@ -380,6 +390,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 <path d="M12 2v20" strokeDasharray="3 2" /><path d="M3 18l6-12v12zM21 18L15 6v12z" />
               </svg><span>Mirror</span>
             </button>
+            {!embedded && <CompactVideoButton {...videoSize} />}
             {skimControls}
             <div className="pr-rate" role="group" aria-label="Playback speed">
               <button type="button" aria-label="Slower" title="Decrease playback speed"
@@ -451,6 +462,8 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 aria-controls="pr-video-tag-fields" onClick={() => setShowVideoTags(!showVideoTags)}>Tags</button>}
               {s.video && <ShareButton compact videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
             </div>
+            {!snapshot && ordered.some(l => !isPoint(l) && !l.id.startsWith('tmp-')) &&
+              <a className="pr-practice-video" href={'#/practice-video/' + videoId}>Practice all loops</a>}
             {!snapshot && <div id="pr-video-tag-fields" hidden={!showVideoTags}>
               <TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
                 placeholder="Tag the whole video, then Enter" onChange={s.setVideoTags} />
@@ -459,6 +472,11 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
               {!snapshot && (s.tagState.saving || s.tagState.dirty || s.tagState.error) && (
                 <p className={s.tagState.error ? 'pr-error' : 'pr-fine'} role={s.tagState.error ? 'alert' : 'status'} data-testid="video-tags-state">
                   {s.tagState.error ? <>Video tags not saved yet ({s.tagState.error}). <button type="button" onClick={s.retryVideoTags}>Retry</button></> : 'Saving video tags…'}</p>)}
+            {videoTags.length > 0 && <div className="pr-shared-video-tags" aria-label="Tags for all passages">
+              <span>Video tags</span>
+              {videoTags.map(tag => snapshot ? <span className="pr-tag inh" key={tag}>#{tag}</span> :
+                <a key={tag} className="pr-tag inh" href={libraryUrl({ tags: [tag] })}>#{tag}</a>)}
+            </div>}
             <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
               {snapshot && !s.loops.length && <p>No shared passages.</p>}
               {!snapshot && s.loops.length === 0 && <p className="pr-fine" data-testid="no-loops">Press <kbd>[</kbd> and <kbd>]</kbd> to mark a section, then <kbd>M</kbd> to save a loop — or press <kbd>M</kbd> alone (or <b>Save bookmark</b>) to keep a single moment. Loops can overlap.</p>}
@@ -583,8 +601,8 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
       </div>
       {readOnly && loop.notes && <p className="pr-fine">{loop.notes}</p>}
       {!editing && unionTags(videoTags, loop.tags).length > 0 && (
-        <p className="pr-tagrow pr-loop-tags" aria-label="Tags">{unionTags(videoTags, loop.tags).map((t) => (
-          readOnly ? <span className="pr-tag" key={t}>#{t}</span> : <a key={t} className={`pr-tag${videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? ' inh' : ''}`} href={libraryUrl({ tags: [t] })} onClick={(e) => { e.preventDefault(); onTag(t); }} title={videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? 'From the video — show everything tagged this in the Loop library' : 'Show everything tagged this in the Loop library'} data-testid="loop-tag-link">#{t}</a>))}</p>
+        <p className="pr-tagrow pr-loop-tags" data-has-own={!!loop.tags?.length} aria-label="Tags">{unionTags(videoTags, loop.tags).map((t) => (
+          readOnly ? <span className={loop.tags?.includes(t) ? "pr-tag" : "pr-tag inh"} key={t}>#{t}</span> : <a key={t} className={`pr-tag${videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? ' inh' : ''}`} href={libraryUrl({ tags: [t] })} onClick={(e) => { e.preventDefault(); onTag(t); }} title={videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? 'From the video — show everything tagged this in the Loop library' : 'Show everything tagged this in the Loop library'} data-testid="loop-tag-link">#{t}</a>))}</p>
       )}
       {editing && (
         <div className="pr-loop-editor" data-testid="loop-editor">

@@ -51,6 +51,58 @@ def enable_youtube(page):
     page.get_by_role("button", name="Agree and continue", exact=True).click()
 
 
+def check_player_privacy(browser, base):
+    with browser.new_context() as context:
+        # Capture the host supplied to the real adapter entry points without contacting YouTube.
+        context.route("https://www.youtube.com/iframe_api", lambda route: route.fulfill(
+            content_type="application/javascript", body="""
+              window.YT = { Player: class {
+                constructor(mount, options) { mount.dataset.embedHost = options.host; }
+                destroy() {}
+                pauseVideo() {}
+              }};
+              window.onYouTubeIframeAPIReady();
+            """))
+        page = context.new_page()
+        page.goto(base + "#/video/aaaaaaaaaaa")
+        enable_youtube(page)
+        embed = page.locator("[data-embed-host]")
+        expect(embed).to_have_attribute("data-embed-host", "https://www.youtube.com")
+        page.get_by_role("button", name="Privacy settings").click()
+        option = page.get_by_role("checkbox", name="Use my YouTube account for playback")
+        option.uncheck()
+        page.get_by_role("button", name="Back to practice").click()
+        expect(embed).to_have_attribute("data-embed-host", "https://www.youtube-nocookie.com")
+        page.goto(base + "#/library")
+        page.reload()
+        expect(embed).to_have_attribute("data-embed-host", "https://www.youtube-nocookie.com")
+        page.get_by_role("button", name="Privacy settings").click()
+        option.check()
+        page.get_by_role("button", name="Back to practice").click()
+        expect(embed).to_have_attribute("data-embed-host", "https://www.youtube.com")
+
+        page.goto(base + "#/video/aaaaaaaaaaa?sim=1")
+        page.locator(".pr-timing summary").click()
+        for field, value in [("a-field", "1"), ("b-field", "3")]:
+            entry = page.get_by_test_id(field)
+            entry.fill(value)
+            entry.press("Enter")
+        page.get_by_test_id("save-loop").click()
+        page.get_by_role("button", name="Add to list", exact=True).click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_label("List name").fill("Player check")
+        dialog.get_by_role("button", name="Create list").click()
+        expect(dialog).to_have_count(0)
+        page.get_by_role("link", name="Practice all loops").click()
+        page.get_by_role("button", name="Start practice").click()
+        expect(embed).to_have_attribute("data-embed-host", "https://www.youtube.com")
+        page.get_by_role("button", name="End practice").click()
+        page.get_by_role("link", name="My lists").click()
+        page.get_by_role("button", name="Player check").click()
+        page.get_by_role("button", name="Start practice").click()
+        expect(embed).to_have_attribute("data-embed-host", "https://www.youtube.com")
+
+
 def check(browser, base, directory):
     context = browser.new_context(viewport={"width": 1366, "height": 900})
     page = context.new_page()
@@ -452,6 +504,7 @@ if __name__ == "__main__":
             thread.start()
             browser = playwright.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
+                check_player_privacy(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check(browser,f"http://127.0.0.1:{server.server_port}/example-repo/",directory)
                 print("Passed nested static routes, assets, desktop and phone, timestamps, backups and storage isolation.")
             finally:

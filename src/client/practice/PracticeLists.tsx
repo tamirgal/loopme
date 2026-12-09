@@ -1,3 +1,4 @@
+import { useYouTubeHost } from './youtubeHost';
 import { CompactVideoButton, useCompactVideo } from './CompactVideo';
 import { PracticeActionIcon } from './PracticeActionIcon';
 import { PracticeNav } from './PracticeNav';
@@ -103,7 +104,8 @@ export function PracticeLists({ route }: { route: string }) {
   const videoCount = new Set(list?.items.map(item => byKey.get(item.key)?.videoId).filter(Boolean)).size;
   const matchingLoops = editor?.kind === 'add' ? searchLibrary(library, { ...EMPTY_QUERY, q: search }) : [];
   const pending = addKey ? byKey.get(addKey) : undefined;
-  const [engine] = useState(createLibraryEngine);
+  const embedHost = useYouTubeHost();
+  const [engine] = useState(() => createLibraryEngine(embedHost));
   const host = useRef<HTMLDivElement>(null);
   const readyList = list?.items.some((item) => byKey.has(item.key)) ?? false;
   useEffect(() => {

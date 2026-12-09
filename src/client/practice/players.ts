@@ -1,3 +1,4 @@
+import { accountHost } from './youtubeHost';
 /**
  * The one seam between the Practice page and a video player. The page only ever talks to a
  * `PlayerAdapter`; the real one wraps the official YouTube IFrame Player (streaming — nothing
@@ -79,7 +80,7 @@ export function classifyYouTubeError(code: number): { kind: 'blocked' | 'unavail
   return { kind: 'unavailable', message: 'The YouTube player could not play this video (error ' + code + ').' };
 }
 
-export function createYouTubePlayer(host: HTMLElement, videoId: string, startMs: number, ev: PlayerEvents): PlayerAdapter {
+export function createYouTubePlayer(host: HTMLElement, videoId: string, startMs: number, ev: PlayerEvents, embedHost = accountHost): PlayerAdapter {
   let yt: YTPlayer | null = null;
   let destroyed = false;
   let playing = false;
@@ -91,7 +92,7 @@ export function createYouTubePlayer(host: HTMLElement, videoId: string, startMs:
     host.appendChild(mount);
     yt = new YT.Player(mount, {
       videoId,
-      host: 'https://www.youtube-nocookie.com',
+      host: embedHost,
       playerVars: {
         // disablekb: the page owns the keyboard (Space/M/1-9 would otherwise be YouTube's mute/seek-to-%).
         // playsinline: iOS plays in place. rel=0: related videos from this channel only.
@@ -184,7 +185,7 @@ export interface LibraryEngine {
   destroy(): void;
 }
 
-export function createLibraryEngine(): LibraryEngine {
+export function createLibraryEngine(embedHost = accountHost): LibraryEngine {
   let host: HTMLElement | null = null;
   let yt: YTPlayer | null = null;
   let ytReady = false, building = false;
@@ -217,7 +218,7 @@ export function createLibraryEngine(): LibraryEngine {
       host.appendChild(mountEl);
       yt = new YT.Player(mountEl, {
         ...(initial ? { videoId: initial.videoId } : {}),
-        host: 'https://www.youtube-nocookie.com',
+        host: embedHost,
         playerVars: { disablekb: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: window.location.origin, enablejsapi: 1,
           ...(initial ? { autoplay: initial.play ? 1 : 0, start: Math.floor(initial.startMs / 1000) } : {}) },
         events: {

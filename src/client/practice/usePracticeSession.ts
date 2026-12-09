@@ -1,3 +1,4 @@
+import { useYouTubeHost } from './youtubeHost';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isPoint, isRangeLoop, pointAt, saveIntent,
@@ -27,6 +28,7 @@ export interface SessionOptions { snapshot?: PracticeVideo; videoId: string | nu
  * engine and saved items. The page only renders this.
  */
 export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim, startOverrideMs, snapshot }: SessionOptions) {
+  const embedHost = useYouTubeHost();
   const videoId = videoIdOrNull ?? '';
   // The detached player can change its transport in memory. It has no writable library API.
   const api = useMemo(() => {
@@ -158,12 +160,12 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     const a = sim
       ? createSimPlayer(host, startMs, sim.durationMs, ev, sim.failWith)
       : shared ? shared.attach(videoId, ev)
-      : createYouTubePlayer(host, videoId, startMs, ev);
+      : createYouTubePlayer(host, videoId, startMs, ev, embedHost);
     adapter.current = a;
     if (sim) window.__practiceSim = { durationMs: sim.durationMs, adapter: a };
     window.__practicePlayer = a;   // inspection handle for browser checks (read-only use)
     return () => { a.destroy(); if (adapter.current === a) adapter.current = null; setPlaying(false); };
-  }, [video?.videoId, sim?.durationMs, sim?.failWith]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [video?.videoId, sim?.durationMs, sim?.failWith, embedHost]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the metronome's handoff: starting it pauses THIS player where it is (position, A/B range and selection untouched)
   useEffect(() => metronome.registerVideo({ pause: () => { adapter.current?.pause(); } }), []);

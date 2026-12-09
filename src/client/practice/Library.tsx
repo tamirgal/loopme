@@ -1,3 +1,4 @@
+import { useYouTubeHost } from './youtubeHost';
 import { ListDestination } from './ListDestination';
 import { PracticeNav } from './PracticeNav';
 import { ShareButton } from './ShareVideo';
@@ -58,7 +59,8 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   const [missing, setMissing] = useState('');
   const nonce = useRef(0);
   /** ONE YouTube iframe for the whole library: created blank when the page opens, then retargeted by `engine.audition`. */
-  const engine = useMemo(() => createLibraryEngine(), []);
+  const embedHost = useYouTubeHost();
+  const engine = useMemo(() => createLibraryEngine(embedHost), [embedHost]);
   useEffect(() => () => engine.destroy(), [engine]);
   // Starting the metronome pauses the shared iframe where it is and cancels any pending audition's play — the selection stays.
   useEffect(() => metronome.registerVideo({

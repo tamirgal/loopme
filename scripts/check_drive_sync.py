@@ -153,6 +153,8 @@ def run(browser, url, trial=False):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("dialog", lambda dialog: dialog.accept())
         page.goto(url+"#/")
+        page.get_by_role("checkbox", name="I agree").check()
+        page.get_by_role("button", name="Agree and continue").click()
         return page
     try:
         laptop = client(1280)

@@ -1055,3 +1055,18 @@ main.pr.drive-review {
 @media (max-width: 360px) {
   .practice-tools:has(.pr-metro.running) .pr-brand span { display: none; }
 }
+
+.pr-privacy { display: grid; align-content: start; padding: clamp(32px, 12vh, 110px) 24px; }
+.pr-privacy-inner { width: min(100%, 31rem); margin-inline: auto; }
+.pr-privacy-inner .pr-brand { margin-bottom: 32px; }
+.pr-privacy-inner h2 { color: var(--ink); font-size: 24px; letter-spacing: -.02em; text-transform: none; }
+.pr-privacy-inner p { margin: 10px 0; color: var(--ink2); }
+.pr-privacy a, .pr-privacy-footer a { color: inherit; text-underline-offset: 3px; }
+.pr-privacy-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; margin: 18px 0; }
+.pr.pr-privacy-footer { min-height: auto; display: flex; justify-content: center; align-items: center; gap: 18px; padding: 12px; color: var(--ink2); font-size: 13px; }
+.pr-privacy-footer button { color: inherit; padding: 4px; background: transparent; border: 0; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+.pr-policy-check { display: flex; align-items: baseline; gap: .55rem; margin-top: 1.25rem; }
+.pr-policy-check input { flex: none; margin: 0; accent-color: var(--amber); }
+.pr-privacy-actions button { flex: 1 1 10rem; }
+body:has(.practice-nav) .pr-privacy-footer { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }

@@ -46,6 +46,11 @@ def check_last_editor(page):
     check_full_list(page)
 
 
+def enable_youtube(page):
+    page.get_by_role("checkbox", name="I agree").check()
+    page.get_by_role("button", name="Agree and continue", exact=True).click()
+
+
 def check(browser, base, directory):
     context = browser.new_context(viewport={"width": 1366, "height": 900})
     page = context.new_page()
@@ -55,6 +60,33 @@ def check(browser, base, directory):
     page.goto(base)
     expect(page.get_by_role("button", name="Desktop")).to_have_attribute("aria-pressed", "true")
     page.get_by_role("link", name="Open LoopMe").click()
+    page.evaluate("""() => {
+        const prefix = 'loopme:' + new URL('.', document.baseURI).pathname;
+        localStorage.setItem(prefix + 'privacy-v1', 'youtube');
+        localStorage.setItem(prefix + 'privacy-v2', JSON.stringify({allow:true, at:1}));
+    }""")
+    page.reload()
+    agree = page.get_by_role("button", name="Agree and continue")
+    checkbox = page.get_by_role("checkbox", name="I agree")
+    expect(agree).to_be_disabled()
+    checkbox.check()
+    expect(agree).to_be_enabled()
+    checkbox.uncheck()
+    expect(agree).to_be_disabled()
+    page.get_by_role("button", name="Back to demo").click()
+    expect(page.get_by_role("link", name="Open LoopMe")).to_be_visible()
+    for route in ["#/library", "#/video/aaaaaaaaaaa"]:
+        page.goto(base + route)
+        expect(page.get_by_role("heading", name="YouTube is off")).to_be_visible()
+    assert all(urlsplit(url).netloc == urlsplit(base).netloc for url in requests), requests
+    page.goto(base + "#/")
+    page.get_by_role("button", name="Review choice").click()
+    enable_youtube(page)
+    page.get_by_role("button", name="Privacy settings").click()
+    page.get_by_role("button", name="Withdraw and leave LoopMe").click()
+    page.get_by_role("link", name="Open LoopMe").click()
+    page.get_by_role("button", name="Review choice").click()
+    enable_youtube(page)
     expect(page.get_by_test_id("shelf-empty")).to_be_visible()
     page.reload()
     expect(page.get_by_test_id("shelf-empty")).to_be_visible()
@@ -217,6 +249,7 @@ def check(browser, base, directory):
     phone.goto(base)
     expect(phone.get_by_role("button", name="Mobile")).to_have_attribute("aria-pressed", "true")
     phone.get_by_role("link", name="Open LoopMe").click()
+    enable_youtube(phone)
     expect(phone.get_by_test_id("shelf-empty")).to_be_visible()
     phone.locator('input[type="file"]').set_input_files(file)
     expect(phone.get_by_text("Restored 1 videos and 3 items.")).to_be_visible()
@@ -281,6 +314,7 @@ def check(browser, base, directory):
     visitor = browser.new_context()
     guest = visitor.new_page()
     guest.goto(video_share)
+    enable_youtube(guest)
     expect(guest.get_by_role("button", name="Add to my library")).to_be_visible()
     guest.get_by_test_id("loop-row").first.locator(".pr-loop-row").click()
     guest.get_by_role("link", name="LoopMe home").click()
@@ -305,6 +339,7 @@ def check(browser, base, directory):
 
     # Same origin, second repository base, independent library.
     phone.goto(base.replace("/example-repo/","/fork/") + "#/")
+    enable_youtube(phone)
     expect(phone.get_by_test_id("shelf-empty")).to_be_visible()
     phone.goto(shared.replace("/example-repo/", "/fork/"))
     expect(phone.get_by_text("1 new loops · 2 new bookmarks · 0 already saved")).to_be_visible()

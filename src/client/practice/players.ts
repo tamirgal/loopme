@@ -91,7 +91,7 @@ export function createYouTubePlayer(host: HTMLElement, videoId: string, startMs:
     host.appendChild(mount);
     yt = new YT.Player(mount, {
       videoId,
-      host: 'https://www.youtube.com',
+      host: 'https://www.youtube-nocookie.com',
       playerVars: {
         // disablekb: the page owns the keyboard (Space/M/1-9 would otherwise be YouTube's mute/seek-to-%).
         // playsinline: iOS plays in place. rel=0: related videos from this channel only.
@@ -217,7 +217,7 @@ export function createLibraryEngine(): LibraryEngine {
       host.appendChild(mountEl);
       yt = new YT.Player(mountEl, {
         ...(initial ? { videoId: initial.videoId } : {}),
-        host: 'https://www.youtube.com',
+        host: 'https://www.youtube-nocookie.com',
         playerVars: { disablekb: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: window.location.origin, enablejsapi: 1,
           ...(initial ? { autoplay: initial.play ? 1 : 0, start: Math.floor(initial.startMs / 1000) } : {}) },
         events: {

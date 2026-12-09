@@ -29,6 +29,7 @@ jobs:
       - run: npm run build
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          VITE_CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ github.repository == 'tamirgal/loopme' && vars.CLOUDFLARE_WEB_ANALYTICS_TOKEN || '' }}
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
       - name: Build isolated Drive compaction trial
         env:

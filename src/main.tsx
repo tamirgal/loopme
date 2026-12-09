@@ -8,6 +8,16 @@ import './base.css';
 
 import { markNavigation } from './client/practice/BackLink';
 
+const analyticsToken = import.meta.env.VITE_CLOUDFLARE_WEB_ANALYTICS_TOKEN;
+if (import.meta.env.PROD && analyticsToken && location.origin === 'https://tamirgal.github.io'
+    && ['/loopme/', '/loopme/index.html'].includes(location.pathname)) {
+  const beacon = document.createElement('script');
+  beacon.type = 'module';
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({ token: analyticsToken, spa: false });
+  document.head.append(beacon);
+}
+
 markNavigation(null);
 function App() {
   const [route, setRoute] = useState(location.hash);

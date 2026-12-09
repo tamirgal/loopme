@@ -1,6 +1,5 @@
 import { PracticeNav } from './client/practice/PracticeNav';
 import { metronome } from './client/practice/metronomeEngine';
-import { useThemeAttrs } from './client/practice/theme';
 import { useEffect, useRef, useState } from 'react';
 import './demo-landing.css';
 import { DemoAudioPreview } from './DemoAudioPreview';
@@ -39,7 +38,6 @@ function DemoFilm({ view }: { view: 'desktop' | 'mobile' }) {
 
 export function DemoLanding() {
   const page = useRef<HTMLElement>(null);
-  const theme = useThemeAttrs();
   const [view, setView] = useState<'desktop' | 'mobile'>(() =>
     window.matchMedia('(max-width: 650px)').matches ? 'mobile' : 'desktop'
   );
@@ -52,10 +50,10 @@ export function DemoLanding() {
   useEffect(() => {
     const tint = document.createElement('meta');
     tint.name = 'theme-color';
-    tint.content = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+    tint.content = getComputedStyle(document.documentElement).backgroundColor;
     document.head.append(tint);
     return () => tint.remove();
-  }, [theme['data-theme']]);
+  }, []);
 
   return <main className="demo-page" ref={page} onPlayCapture={() => metronome.videoStarted()}>
     <div className="demo-shell">

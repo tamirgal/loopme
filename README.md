@@ -1,57 +1,65 @@
-# LoopMe
+# <img src="public/practice-favicon.svg" width="36" height="36" alt=""> LoopMe
 
-Learn a song one phrase at a time. Paste a YouTube link, slow down the tricky part, and loop it until it feels comfortable. Next time, open your library and pick up where you left off.
+Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save the phrase by name so you can find it at your next practice.
 
-**[Open LoopMe](https://tamirgal.github.io/loopme/)** to start practicing in your browser, or [run it locally](#run-loopme-locally).
+**[Open LoopMe](https://tamirgal.github.io/loopme/#/)** · [Watch the 80-second demo](https://tamirgal.github.io/loopme/#/demo) · [Run locally](#run-locally)
 
-![Troy Downward’s pentatonic guitar lesson in LoopMe with “Lick2 - Demo” selected and the timeline zoomed to the loop from 6:05.236 to 6:09.402](docs/images/practice-loop.png)
+## Make your first loop
 
-## Try your first loop
+1. Paste a YouTube link, choose **Start practicing**, and play the video.
+2. Choose **Set A** where the phrase starts and **Set B** where it ends. On a keyboard, press <kbd>[</kbd> and <kbd>]</kbd>. The phrase repeats while you play along. Adjust the speed or type either time to fine-tune the cut.
+3. Choose **Save loop** or press <kbd>M</kbd>. Use **Edit** to name it something you’ll remember, like “Chorus turnaround.”
 
-1. Paste a YouTube link and choose **Start practicing**.
-2. Play the video. Press `[` at the start of the phrase and `]` at the end. Use the speed control to take it slowly, or type the A and B times for a tighter loop.
-3. Press `M` to save. Choose **Edit** to give the passage a name like “Chorus turnaround,” add a note, or tag it with what you want to practice.
-4. Open **Loop library** and search by song, artist, channel, passage name, note or tag. Choose a result to hear it, then use **Next** to work through the matches.
+![Opening run selected in the player, with the A–B timeline zoomed to the phrase and playback speed set to 0.75×.](docs/images/practice-loop.png)
 
-**Just saving a moment?** Press `M` with both A and B clear to bookmark the playhead. If someone sends you a timestamped YouTube link, **Save linked instant** remembers that exact moment even after playback moves on.
+*A 4.4-second practice loop in Troy Grady’s lesson, from 0:27.4 to 0:31.8.*
 
-**Working on timing?** Open **Metronome** to set the tempo and accents. Use its trainer to raise the tempo gradually as the phrase gets easier.
+### At your next practice
+
+- **Find a phrase.** Search the **Loop library** by passage name, song, artist, channel, note, or tag. Play a result, then choose **Next** to move through the matches.
+- **Build up speed.** Open **Metronome** to set the tempo and accents. Its trainer can raise the tempo gradually as you play.
+- **Keep a single moment.** With A and B clear, press <kbd>M</kbd> to bookmark the playhead. When you open a timestamped YouTube link, **Save linked instant** keeps the original timestamp even after playback moves on.
+
+<img src="docs/images/loop-library.png" width="449" alt="Searching the Loop library for pentatonic finds two loops and a bookmark, with timing, notes, and tags for each result.">
+
+## Share a passage or move your library
+
+**Send a loop to a bandmate or student.** Choose **Copy link** beside a loop or bookmark. Use the adjacent arrow to include more passages. **Share video** starts with every passage selected, and **Clear all** lets you send just the video. Copy the link or use your device’s share sheet. The recipient can practice immediately, then choose **Add to my library** or **Update my library** to keep the passages and review conflicting edits.
+
+**Switch devices.** In **Share & backup**, choose **Copy library link** and open it on the other device. You can review the snapshot before saving. Importing it again skips passages you already have. Anyone with the link can read the shared content, including notes.
+
+**Back up your work.** LoopMe keeps your library in your browser without an account. Choose **Export file** before clearing browser data or when transferring a large library. Use **Import file** in the destination browser to restore it and review conflicts.
+
+### Automatic Google Drive sync
+
+On a deployment configured for Google Drive, open **Share & backup → Google Drive sync → Connect Google Drive** on each device and use the same account. Saved videos, passages, notes, tags and practice lists (including order and advance rules) sync while LoopMe is open and authorized. A visible status shows when edits are waiting, when Google needs you to reconnect, and when competing edits need review. Select the status in the header for account details, conflict review or manual sync. **Disconnect** turns sync off for that browser profile. For local testing, follow the [Google Drive setup and two-client test guide](docs/google-drive-testing.md).
 
 ## Create a loop with an AI agent
 
-Give your agent a YouTube link, a passage name and two times. For example, ask “Create a LoopMe loop called Riff 1 from 1:31 to 1:38” and include the video URL. The agent returns a link that opens the selected passage.
+Give an agent the YouTube URL and the passage you want. For example, paste the video link and ask:
 
-The [loopme-loop skill](.agents/skills/loopme-loop/SKILL.md) uses the open Agent Skills format. To install it in another agent, copy the entire [loopme-loop directory](.agents/skills/loopme-loop) into that agent’s skills directory. Agents with manual skill loading can read the same instructions directly. The bundled command also runs independently of an agent.
+> Make a LoopMe loop called “Riff 1” from 1:31 to 1:38.
 
-## Take your loops to your phone
+The agent returns a link that opens the passage. To set this up, copy the [loopme-loop directory](.agents/skills/loopme-loop) into your agent’s skills directory. Agents that load skills manually can read the [skill instructions](.agents/skills/loopme-loop/SKILL.md), which also explain how to run the link generator on its own.
 
-Choose **Copy link** beside the current passage, or tap the copy icon on any loop or bookmark, to copy its link directly to your clipboard. To include more passages, tap the adjacent arrow and add them to the selection. Choose **Share video** in the player to start with all passages selected. Check the ones you want, or choose **Clear all** to send the video alone. Use **Copy link** or the device’s share sheet when available. The link opens a player where they can practice the shared loops and bookmarks immediately. **Add to my library** saves a new video. **Update my library** merges new passages into an existing video and lets them choose how to handle conflicting edits.
+## Run locally
 
-To transfer your whole library, choose **Copy library link** in **Share & backup**. The recipient can review the import before saving it. Reopening the same snapshot skips passages already saved.
-
-Anyone with the link can read its contents, including notes. The snapshot travels in the URL fragment and works without an account. For larger libraries, transfer the **Export file** file instead.
-
-## Run LoopMe locally
-
-With Node.js 22 and npm installed, run these commands in the repository directory:
+From the repository directory, use Node.js 22 and npm.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the local URL printed in the terminal. YouTube playback needs an internet connection. LoopMe stores your practice library in your browser and works without an account.
+Open the URL printed in the terminal. YouTube playback requires an internet connection.
 
-## Take your library with you
+<details>
+<summary><strong>Testing and hosting</strong></summary>
 
-Use **Export file** on the home screen to back up your loops, bookmarks, notes and video history. To move from a local copy to the hosted app, or to a different browser, open the new copy and choose **Import file**. LoopMe asks before replacing conflicting records. Export a backup before clearing browser data.
+Run `npm test` for unit tests, `npm run build` to type-check and build, and `npm run preview` to serve that build locally. The [project guide](AGENTS.md) covers storage and browser acceptance checks.
 
-### Automatic Google Drive sync
+Any static web server can serve `dist/`. For GitHub Pages, select **GitHub Actions** under **Settings → Pages**, then run the **Publish LoopMe** workflow.
 
-On a deployment configured for Google Drive, open **Share & backup → Google Drive sync → Connect Google Drive** on each device and use the same account. Saved videos, passages, notes, tags and practice lists (including order and advance rules) sync while LoopMe is open and authorized. A visible status shows when edits are waiting, when Google needs you to reconnect, and when competing edits need review. Select the status in the header for account details, conflict review or manual sync. **Disconnect** turns sync off for that browser profile. For local testing, follow the [Google Drive setup and two-client test guide](docs/google-drive-testing.md).
+</details>
 
-## Development and hosting
-
-Run `npm test` for the unit tests, `npm run build` for a production build, and `npm run preview` to try that build locally. A static web server can serve the resulting `dist/` directory. On a Pages-enabled repository, choose **GitHub Actions** under **Settings → Pages**, then run the **Publish LoopMe** workflow.
-
-See the [project guide](AGENTS.md) for storage details and browser checks. LoopMe uses the [MIT License](LICENSE). Bundled dependencies retain their [third-party notices](public/THIRD-PARTY-NOTICES.txt).
+LoopMe is [MIT licensed](LICENSE). Bundled dependencies retain their [third-party notices](public/THIRD-PARTY-NOTICES.txt).

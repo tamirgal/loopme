@@ -2,6 +2,12 @@
 
 For requests to create a named practice loop from a YouTube video and two times, use the [loopme-loop skill](.agents/skills/loopme-loop/SKILL.md).
 
+## Working with main and deployed code
+
+After a task’s changes land on GitHub’s `main`, fetch `origin` and check the primary LoopMe worktree. If it is on `main`, is clean (including untracked files), and is behind `origin/main`, run `git merge --ff-only origin/main` in that worktree. Verify that its `HEAD` matches `origin/main`. If the checkout cannot be updated safely, preserve local work and report the mismatch and its cause in the handoff.
+
+For questions about current repository behavior, verify the relevant branch on GitHub and inspect its files at that commit. For questions about live behavior, verify the commit of the latest successful Pages deployment and inspect that revision. If the active worktree differs in a way that affects the answer, identify the revision used.
+
 ## Development
 
 Use Node.js 22 and npm. Install with `npm ci`, run the dev server with `npm run dev`, run Vitest with `npm test`, and type-check and bundle with `npm run build`. Serve the build with `npm run preview` or any static HTTP server. Serve remote deployments over HTTPS.

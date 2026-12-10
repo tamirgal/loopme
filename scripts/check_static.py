@@ -245,6 +245,22 @@ def check(browser, base, directory):
     mirror.click()
     expect(page.get_by_test_id("video-host")).to_have_css("transform", "none")
     page.locator(".pr-timing summary").click()
+    timeline = page.get_by_test_id("timeline")
+    preview = timeline.locator(".pr-hover-time")
+    position = page.get_by_test_id("pos-readout")
+    before_hover = position.inner_text()
+    for seconds in [240, 120]:
+        if seconds == 120:
+            page.get_by_test_id("zoom-in").click()
+        timeline.scroll_into_view_if_needed()
+        box = timeline.bounding_box()
+        x = round(box["x"] + box["width"] / 2)
+        page.mouse.move(x, round(box["y"] + box["height"] / 2))
+        tenths = round((x - box["x"]) / box["width"] * seconds * 1000) // 100
+        expect(preview).to_have_text(f"{tenths // 600}:{tenths // 10 % 60:02}.{tenths % 10}")
+        expect(position).to_have_text(before_hover)
+    page.get_by_test_id("zoom-full").click()
+    expect(preview).to_have_count(0)
     for field, value in [("a-field", "12.345"), ("b-field", "17.891")]:
         inp = page.get_by_test_id(field)
         inp.fill(value)

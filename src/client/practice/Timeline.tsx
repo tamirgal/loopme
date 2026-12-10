@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   centerView, clampView, fmtTime, fullView, isFullView, panView, rangeComplete, viewAround, viewFrac, viewMs, zoomView,
   type ChapterRange, type Range, type View,
@@ -20,15 +20,14 @@ export function Timeline({ durationMs, posMs, range, chapters, activeIdx, view, 
 }) {
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<null | 'seek' | 'a' | 'b'>(null);
+  const [hoverFraction, setHoverFraction] = useState<number | null>(null);
   const complete = rangeComplete(range);
   const full = isFullView(view, durationMs);
   const width = view.endMs - view.startMs;
 
-  const msAt = (clientX: number) => {
-    const el = track.current;
-    if (!el) return 0;
-    const box = el.getBoundingClientRect();
-    return viewMs(box.width > 0 ? (clientX - box.left) / box.width : 0, view);
+  const fractionAt = (clientX: number) => {
+    const box = track.current?.getBoundingClientRect();
+    return box?.width ? Math.max(0, Math.min(1, (clientX - box.left) / box.width)) : 0;
   };
   const set = (v: View) => onView(isFullView(clampView(v, durationMs), durationMs) ? null : clampView(v, durationMs));
   // Zoom anchor: the playhead while it is on screen, otherwise the middle of the window.
@@ -67,13 +66,17 @@ export function Timeline({ durationMs, posMs, range, chapters, activeIdx, view, 
     if (durationMs <= 0) return;
     e.preventDefault();
     e.stopPropagation();
+    setHoverFraction(null);
     drag.current = what;
     track.current?.setPointerCapture(e.pointerId);
-    if (what === 'seek') onSeek(msAt(e.clientX));
+    if (what === 'seek') onSeek(viewMs(fractionAt(e.clientX), view));
+  };
+  const preview = (e: React.PointerEvent) => {
+    if (!drag.current && e.pointerType !== 'touch' && durationMs > 0) setHoverFraction(fractionAt(e.clientX));
   };
   const onMove = (e: React.PointerEvent) => {
-    if (!drag.current) return;
-    const ms = msAt(e.clientX);
+    if (!drag.current) return preview(e);
+    const ms = viewMs(fractionAt(e.clientX), view);
     if (drag.current === 'seek') onSeek(ms); else moveEnd(drag.current, ms);
   };
   const onUp = (e: React.PointerEvent) => { drag.current = null; try { track.current?.releasePointerCapture(e.pointerId); } catch { /* not captured */ } };
@@ -102,8 +105,15 @@ export function Timeline({ durationMs, posMs, range, chapters, activeIdx, view, 
     <div className="pr-timeline-wrap">
       <div className="pr-timeline" ref={track} data-testid="timeline"
         role="group" aria-label="Timeline — click or drag to seek"
+        onPointerEnter={preview} onPointerLeave={() => setHoverFraction(null)}
         onPointerDown={(e) => onDown(e, 'seek')} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
         <div className="pr-rail" />
+        {hoverFraction !== null && durationMs > 0 && (
+          <span className="pr-hover-time" aria-hidden="true"
+            style={{ left: `${hoverFraction * 100}%`, transform: `translateX(-${hoverFraction * 100}%)` }}>
+            {fmtTime(viewMs(hoverFraction, view), true)}
+          </span>
+        )}
         {bandOn && range.startMs !== null && (
           <div className={`pr-band${complete ? '' : ' partial'}${range.enabled ? ' on' : ''}`} data-testid="range-band"
             style={{ left: pct(range.startMs), width: complete ? `calc(${pct(range.endMs as number)} - ${pct(range.startMs)})` : '2px' }} />

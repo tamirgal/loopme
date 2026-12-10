@@ -27,7 +27,7 @@ it('restores exact items and search, reviews conflicts, and rejects invalid inpu
   const search = async () => searchLibrary(await api.library(),{...EMPTY_QUERY,q:'trio workshop study verse soft accent rhythm'});
   const before = await search();
   expect(before).toHaveLength(1);
-  expect(searchLibrary(await api.library(), {...EMPTY_QUERY,kind:'starred'})).toEqual(before);
+  expect(searchLibrary(await api.library(), {...EMPTY_QUERY,kinds:['starred']})).toEqual(before);
   const backup = await exportBackup();
   await api.forget(id);
   expect((await exportBackup()).items).toEqual([]);

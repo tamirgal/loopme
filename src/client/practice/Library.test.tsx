@@ -58,6 +58,24 @@ it('opens starred loops in one click and keeps the search when switching back to
   expect(location.hash).toContain('q=slow');
 });
 
+it('combines bookmarks and starred loops and toggles each category independently', async () => {
+  vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, starred: i === 0 })));
+  window.history.replaceState(null, '', '/#/library?kind=starred');
+  await mount();
+  const bookmarks = screen.getByRole('button', { name: 'Bookmarks', exact: true });
+  const starred = screen.getByRole('button', { name: 'Starred', exact: true });
+  fireEvent.click(bookmarks);
+  expect(bookmarks.getAttribute('aria-pressed')).toBe('true');
+  expect(starred.getAttribute('aria-pressed')).toBe('true');
+  expect(rowsText()).toHaveLength(2);
+  expect(location.hash).toContain('kind=point&kind=starred');
+  fireEvent.click(starred);
+  expect(rowsText()).toHaveLength(1);
+  fireEvent.click(bookmarks);
+  expect(rowsText()).toHaveLength(3);
+  expect(screen.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed')).toBe('true');
+});
+
 describe('Loop library — playback state is reported, not assumed', () => {
   const badge = () => document.querySelector('.pr-lrow.active .pr-badge')!.textContent;
   it('a silent (reload) selection is highlighted but says Paused, never Now playing', async () => {

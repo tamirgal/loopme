@@ -8,8 +8,8 @@ import { namespace, routeSearch } from '../../shared/deployment';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { fmtTime, isTypingTarget } from '../../shared/practice';
 import {
-  hasFilters, libraryUrl, neighbour, noteContext, parseLibraryUrl, searchLibrary, tagSuggestions, creditsOf,
-  type LibraryEntry, type LibraryLocation, type LibraryQuery,
+  normalizeKinds, hasFilters, libraryUrl, neighbour, noteContext, parseLibraryUrl, searchLibrary, tagSuggestions, creditsOf,
+  type LibraryEntry, type LibraryLocation, type LibraryQuery, type PassageKind,
 } from '../../shared/practiceLibrary';
 import { practiceApi } from './api';
 import { createLibraryEngine } from './players';
@@ -21,7 +21,13 @@ const LAST_KEY = namespace + ':library:last';
 const INPUTS = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
 
 interface Saved extends LibraryQuery { listTop: number; winTop: number; }
-const readSaved = (): Saved | null => { try { return JSON.parse(sessionStorage.getItem(LAST_KEY) ?? 'null') as Saved | null; } catch { return null; } };
+const readSaved = (): Saved | null => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(LAST_KEY) ?? 'null');
+    if (!saved) return null;
+    return { ...saved, kinds: normalizeKinds(Array.isArray(saved.kinds) ? saved.kinds : [saved.kind]) };
+  } catch { return null; }
+};
 const writeSaved = (s: Saved) => { try { sessionStorage.setItem(LAST_KEY, JSON.stringify(s)); } catch { /* private mode: reloads still work from the URL */ } };
 
 /** `sim`/`dur`/`fail` ride along so the simulated-player test mode survives navigation. */
@@ -37,7 +43,7 @@ const passthrough = (): Record<string, string> => {
  */
 export function libraryLinkFor(loc: Partial<LibraryLocation>, keepFilters = false): string {
   const saved = keepFilters ? readSaved() : null;
-  return libraryUrl({ ...(saved ? { q: saved.q, tags: saved.tags, kind: saved.kind } : {}), ...loc }, passthrough());
+  return libraryUrl({ ...(saved ? { q: saved.q, tags: saved.tags, kinds: saved.kinds } : {}), ...loc }, passthrough());
 }
 
 export function libraryStats(entries: LibraryEntry[]) {
@@ -56,7 +62,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   const [error, setError] = useState('');
   const [q, setQ] = useState(init.q);
   const [tags, setTags] = useState(init.tags);
-  const [kind, setKind] = useState(init.kind);
+  const [kinds, setKinds] = useState(init.kinds);
   const [sel, setSel] = useState<{ videoId: string; loopId: string; startMs: number; nonce: number; play: boolean } | null>(null);
   const [missing, setMissing] = useState('');
   const nonce = useRef(0);
@@ -80,13 +86,13 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   /** Where the results box starts in the DOCUMENT. The page offset is saved relative to this, because what sits above the list
    *  (the embedded player: loading → loaded) changes height after a reload, while the list itself is what the user was looking at. */
   const docTop = () => (scroller.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
-  const filtersRef = useRef<LibraryQuery>({ q: init.q, tags: init.tags, kind: init.kind });
-  filtersRef.current = { q, tags, kind };
+  const filtersRef = useRef<LibraryQuery>({ q: init.q, tags: init.tags, kinds: init.kinds });
+  filtersRef.current = { q, tags, kinds };
   const persist = useCallback(() => { if (settled.current) writeSaved({ ...filtersRef.current, listTop: offsets.current.list, winTop: offsets.current.win }); }, []);
   /** Re-apply the saved offsets (only if they belong to THIS query/tags/kind). Retries while the layout settles; any user input ends it. */
   const restoreScroll = () => {
     const saved = readSaved();
-    const same = saved && saved.q === init.q && saved.kind === init.kind && saved.tags.join('|') === init.tags.join('|');
+    const same = saved && saved.q === init.q && saved.kinds.join() === init.kinds.join() && saved.tags.join('|') === init.tags.join('|');
     if (!same) { settled.current = true; offsets.current.win = window.scrollY - docTop(); persist(); return; }
     let timer = 0, tries = 0, stable = 0, lastTop = -1;
     const finish = () => { window.clearTimeout(timer); for (const ev of INPUTS) window.removeEventListener(ev, finish, true); stopRestore.current = () => {}; settled.current = true; persist(); };
@@ -121,7 +127,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     return () => { window.clearTimeout(late); window.removeEventListener('loopme-drive-applied',vis); document.removeEventListener('visibilitychange', vis); };
   }, [load]);
 
-  const filters: LibraryQuery = useMemo(() => ({ q, tags, kind }), [q, tags, kind]);
+  const filters: LibraryQuery = useMemo(() => ({ q, tags, kinds }), [q, tags, kinds]);
   const results = useMemo(() => searchLibrary(entries ?? [], filters), [entries, filters]);
   const terms = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const playback: PlaybackState = sel && reported?.nonce === sel.nonce ? reported.state : 'loading';   // a report for an older request is simply not this selection's
@@ -145,8 +151,8 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
 
   // ---- keep the URL (reloadable) and the saved view (return from the player) in step
   useEffect(() => {
-    window.history.replaceState(history.state, '', libraryUrl({ q, tags, kind, videoId: sel?.videoId ?? null, loopId: sel?.loopId ?? null }, passthrough()));
-  }, [q, tags, kind, sel?.videoId, sel?.loopId]);
+    window.history.replaceState(history.state, '', libraryUrl({ q, tags, kinds, videoId: sel?.videoId ?? null, loopId: sel?.loopId ?? null }, passthrough()));
+  }, [q, tags, kinds, sel?.videoId, sel?.loopId]);
   // Scroll offsets live in a ref fed ONLY by scroll events, so nothing ever reads a DOM node that React has already detached
   // (that is what zeroed them on unmount), and nothing is written until the restore below has finished (that is what zeroed
   // them on mount, before the async entries arrived and made the list tall enough to scroll).
@@ -164,7 +170,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     if (!settled.current) return;
     offsets.current.list = scroller.current?.scrollTop ?? 0; offsets.current.win = window.scrollY - docTop();
     persist();
-  }, [q, tags, kind, persist]);
+  }, [q, tags, kinds, persist]);
 
   // ---- "/" focuses the search — but never while typing somewhere (so a slash in a note or the search itself stays text)
   useEffect(() => {
@@ -191,8 +197,14 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     rowByKey(selKey)?.scrollIntoView({ block: 'nearest' });
   }, [selKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  function toggleKind(value: PassageKind | 'all') {
+    if (value === 'all') setKinds([]);
+    else setKinds(selected => selected.includes(value)
+      ? selected.filter(kind => kind !== value)
+      : normalizeKinds([...selected, value]));
+  }
   const toggleTag = (t: string) => setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
-  const clear = () => { setQ(''); setTags([]); setKind('all'); search.current?.focus(); };
+  const clear = () => { setQ(''); setTags([]); setKinds([]); search.current?.focus(); };
 
 
   const onListKey = (e: React.KeyboardEvent) => {
@@ -231,7 +243,8 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
             </div>
             <div className="pr-library-kinds" role="group" aria-label="Show saved passages">
               {([['all', 'All'], ['loop', 'Loops'], ['point', 'Bookmarks'], ['starred', 'Starred']] as const).map(([value, label]) =>
-                <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>
+                <button key={value} type="button" aria-pressed={value === 'all' ? !kinds.length : kinds.includes(value)}
+                  onClick={() => toggleKind(value)}>
                   {value === 'starred' && <span aria-hidden="true">★ </span>}{label}
                 </button>)}
             </div>
@@ -266,7 +279,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
         <div className="pr-lib-results" ref={scroller} data-testid="lib-scroller">
           {entries !== null && total === 0 && !error && <p className="pr-fine" data-testid="lib-empty">No loops or bookmarks saved yet. Save one in a video’s player (<kbd>M</kbd>) and it shows up here.</p>}
           {entries !== null && total > 0 && results.length === 0 && (
-            <p className="pr-fine" data-testid="lib-nomatch">{kind === 'starred' && !q.trim() && !tags.length ? 'No starred loops yet. Select the star beside a loop to add it here.' : `Nothing matches${q.trim() ? ` “${q.trim()}”` : ''}.`} <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
+            <p className="pr-fine" data-testid="lib-nomatch">{kinds.length === 1 && kinds[0] === 'starred' && !q.trim() && !tags.length ? 'No starred loops yet. Select the star beside a loop to add it here.' : `Nothing matches${q.trim() ? ` “${q.trim()}”` : ''}.`} <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
           )}
           <ol className="pr-lib-list" ref={listRef} aria-label={`Results, ${results.length}`} onKeyDown={onListKey} data-testid="lib-list">
             {results.map((e) => {

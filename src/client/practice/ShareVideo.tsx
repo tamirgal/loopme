@@ -20,7 +20,7 @@ function videoPayload({ loops, ...video }: PracticeVideo, selected: string[]): B
     items: included.map(({ starred: _, ...loop }) => ({ ...loop, videoId: video.videoId })) };
 }
 
-type Props = { videoId: string; compact?: boolean; actionLabel?: string; video?: PracticeVideo; passage?: { id: string; name: string } };
+type Props = { videoId: string; compact?: boolean; passageActions?: boolean; actionLabel?: string; video?: PracticeVideo; passage?: { id: string; name: string } };
 
 export function ShareButton(props: Props) {
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -65,16 +65,16 @@ export function ShareButton(props: Props) {
   const quickLabel = 'Copy link to ' + (props.actionLabel ?? passage?.name ?? 'video');
   return <>
     {passage ? <span className="pr-quick-share" role="group" aria-label={'Sharing options for ' + passage.name}>
-      <button type="button" className={'pr-share-button ' + (props.actionLabel && !props.compact ? 'pr-quick-labeled' : 'icon')} aria-label={quickLabel} title={quickLabel}
+      <button type="button" className={'pr-share-button ' + ((props.passageActions || props.actionLabel) && !props.compact ? 'pr-quick-labeled' : 'icon')} aria-label={quickLabel} title={quickLabel}
         aria-busy={busy} disabled={busy} onClick={e => void quickCopy(e.currentTarget)}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           {copied ? <path d="m4 12 5 5L20 6" /> : <><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1" /></>}
-        </svg>{props.actionLabel && !props.compact && 'Copy link'}
+        </svg>{(props.passageActions || props.actionLabel) && !props.compact && 'Copy link'}
       </button>
-      <button type="button" className="pr-share-more" aria-label={moreLabel} title={moreLabel} aria-haspopup="dialog"
+      {!props.passageActions && <button type="button" className="pr-share-more" aria-label={moreLabel} title={moreLabel} aria-haspopup="dialog"
         onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}>
         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 6 5 5 5-5" /></svg>
-      </button>
+      </button>}
       <span className="pr-share-feedback" role="status">{copied && 'Link copied'}</span>
     </span> : <button type="button" className={props.compact ? 'pr-share-button icon' : 'pr-share-button'} aria-label="Share video" title="Share video" aria-haspopup="dialog"
       onClick={e => setHost(e.currentTarget.closest<HTMLElement>('.pr') ?? document.body)}><ShareIcon />{!props.compact && 'Share video'}</button>}

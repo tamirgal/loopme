@@ -279,7 +279,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
         <div className="pr-lib-results" ref={scroller} data-testid="lib-scroller">
           {entries !== null && total === 0 && !error && <p className="pr-fine" data-testid="lib-empty">No loops or bookmarks saved yet. Save one in a video’s player (<kbd>M</kbd>) and it shows up here.</p>}
           {entries !== null && total > 0 && results.length === 0 && (
-            <p className="pr-fine" data-testid="lib-nomatch">{kinds.length === 1 && kinds[0] === 'starred' && !q.trim() && !tags.length ? 'No starred loops yet. Select the star beside a loop to add it here.' : `Nothing matches${q.trim() ? ` “${q.trim()}”` : ''}.`} <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
+            <p className="pr-fine" data-testid="lib-nomatch">{kinds.length === 1 && kinds[0] === 'starred' && !q.trim() && !tags.length ? 'Star a loop or bookmark to see it here.' : `Nothing matches${q.trim() ? ` “${q.trim()}”` : ''}.`} <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
           )}
           <ol className="pr-lib-list" ref={listRef} aria-label={`Results, ${results.length}`} onKeyDown={onListKey} data-testid="lib-list">
             {results.map((e) => {
@@ -297,10 +297,10 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                     </span>
                     {note && <span className="pr-lrow-note">{note}</span>}
                   </button>
-                  {e.kind === 'loop' && <LoopStar name={e.name} starred={!!e.starred} toggle={() => {
+                  <LoopStar kind={e.kind === 'point' ? 'bookmark' : 'loop'} name={e.name} starred={!!e.starred} toggle={() => {
                     void practiceApi.patchLoop(e.videoId, e.loopId, { starred: !e.starred })
                       .then(() => load()).catch((err: Error) => setError(err.message));
-                  }} />}
+                  }} />
                   {active && e.kind === 'loop' && <ListDestination label="Add to list" items={[{ key: e.key, name: e.name }]} />}
                   <ShareButton videoId={e.videoId} passage={{ id: e.loopId, name: e.name }} /></div>
                     {creditsOf(e).length > 0 && (

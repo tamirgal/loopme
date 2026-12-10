@@ -59,9 +59,11 @@ it('opens starred loops in one click and keeps the search when switching back to
 });
 
 it('combines bookmarks and starred loops and toggles each category independently', async () => {
-  vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, starred: i === 0 })));
+  vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, starred: i <= 1 })));
   window.history.replaceState(null, '', '/#/library?kind=starred');
   await mount();
+  expect(rowsText()).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Star bookmark “Intro”' }).getAttribute('aria-pressed')).toBe('true');
   const bookmarks = screen.getByRole('button', { name: 'Bookmarks', exact: true });
   const starred = screen.getByRole('button', { name: 'Starred', exact: true });
   fireEvent.click(bookmarks);

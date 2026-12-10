@@ -19,16 +19,24 @@ def check_full_list(page):
         && list.scrollHeight <= list.clientHeight + 1"""), "Closed loop list is clipped"
 
 
+def check_passage_menu(row):
+    trigger = row.get_by_role("button", name="More actions for")
+    trigger.click()
+    menu = row.get_by_role("dialog")
+    expect(menu).to_be_visible()
+    button, panel = trigger.bounding_box(), menu.bounding_box()
+    gap_below = panel["y"] - button["y"] - button["height"]
+    gap_above = button["y"] - panel["y"] - panel["height"]
+    assert min(abs(gap_below - 6), abs(gap_above - 6)) < 2
+    assert panel["x"] <= button["x"] < panel["x"] + panel["width"]
+
+
 def check_last_editor(page):
     check_full_list(page)
     row = page.get_by_test_id("loop-row").last
     toggle = row.get_by_test_id("loop-edit-toggle")
-    if page.viewport_size["width"] <= 640:
-        expect(toggle).to_be_hidden()
-        row.get_by_role("button", name="Rename", exact=False).click()
-        row.get_by_role("button", name="Edit details").click()
-    else:
-        toggle.click()
+    check_passage_menu(row)
+    toggle.click()
     editor = row.get_by_test_id("loop-editor")
     expect(editor).to_be_visible()
     assert editor.evaluate("""editor => {
@@ -269,6 +277,15 @@ def check(browser, base, directory):
     expect(page.get_by_test_id("status")).to_contain_text("Saved loop")
     rows = page.get_by_test_id("loop-row")
     expect(rows).to_have_count(1)
+    name_button = rows.get_by_role("button", name="Loop 1", exact=True)
+    name_button.click()
+    expect(rows.get_by_label("Passage name", exact=True)).to_have_count(0)
+    name_button.dblclick()
+    inline_name = rows.get_by_label("Passage name", exact=True)
+    expect(inline_name).to_be_focused()
+    inline_name.fill("Discard this draft")
+    inline_name.press("Escape")
+    expect(name_button).to_be_focused()
     star = rows.get_by_role("button", name="Star loop", exact=False)
     star.click()
     expect(star).to_have_attribute("aria-pressed", "true")
@@ -322,6 +339,7 @@ def check(browser, base, directory):
     dialog.get_by_role("button", name="Delete list").click()
     expect(page.get_by_role("heading", name="My lists")).to_be_visible()
     page.goto(video)
+    page.get_by_role("button", name="More actions for").click()
     page.get_by_test_id("loop-edit-toggle").click()
     artist = page.get_by_test_id("artist-input")
     artist.fill("Cordy")
@@ -354,7 +372,7 @@ def check(browser, base, directory):
     page.wait_for_function("window.__practiceSim?.adapter.getTimeMs() === 0")
     expect(rows).to_have_count(3)
 
-    tagged = rows.filter(has=page.get_by_role("link", name="#accent", exact=True))
+    tagged = rows.filter(has=page.get_by_role("link", name="accent", exact=True))
     rows.last.locator(".pr-loop-row").click()
     strip = tagged.locator(".pr-loop-tags")
     strip.scroll_into_view_if_needed()
@@ -364,7 +382,7 @@ def check(browser, base, directory):
     assert page.evaluate("([x,y]) => getComputedStyle(document.elementFromPoint(x,y), '::before').cursor", [x,y]) == "default"
     page.mouse.click(x, y)
     expect(tagged.locator(".pr-loop-row")).to_have_attribute("aria-current", "true")
-    tagged.get_by_role("link", name="#accent", exact=True).click()
+    tagged.get_by_role("link", name="accent", exact=True).click()
     expect(page.get_by_test_id("lib-row")).to_have_count(1)
     page.go_back()
     expect(rows).to_have_count(3)
@@ -372,13 +390,18 @@ def check(browser, base, directory):
     check_last_editor(page)
     context.grant_permissions(["clipboard-read", "clipboard-write"])
     page.evaluate("Object.defineProperty(navigator, 'share', {configurable: true, writable: true, value: undefined})")
+    page.get_by_role("button", name="More actions for Loop 1", exact=True).click()
     page.get_by_role("button", name="Copy link to Loop 1", exact=True).click()
     expect(page.get_by_role("status").filter(has_text="Link copied")).to_be_visible()
     quick_url = page.evaluate("navigator.clipboard.readText()")
-    expect(page.get_by_role("dialog")).to_have_count(0)
-    rows.filter(has=page.get_by_role("button", name="Edit Loop 1", exact=True)).get_by_role("button", name="Select more passages with Loop 1", exact=True).click()
+    expect(page.get_by_role("dialog", name="Share video")).to_have_count(0)
+    expect(page.get_by_role("button", name="Select more passages with Loop 1")).to_have_count(0)
+    page.get_by_role("button", name="Close passage actions").click()
+    page.get_by_role("button", name="Share video", exact=True).click()
     sheet = page.get_by_role("dialog", name="Share video")
     boxes = sheet.get_by_role("checkbox")
+    sheet.get_by_role("button", name="Clear all").click()
+    boxes.first.check()
     expect(sheet.locator("input:checked")).to_have_count(1)
 
     def check_selection(count):
@@ -490,22 +513,32 @@ def check(browser, base, directory):
     passages.click()
     row = phone.get_by_test_id("loop-row").first
     title = row.locator(".pr-loop-title")
-    title.scroll_into_view_if_needed()
-    # Tap the rendered name itself to exercise the overlapping row and pencil hit areas.
-    x, y = title.evaluate("""el => {
-        const text = [...el.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        const rect = range.getClientRects()[0];
-        return [rect.x + rect.width / 2, rect.y + rect.height / 2];
-    }""")
-    phone.mouse.click(x, y)
-    expect(row.locator(".pr-loop-row")).to_have_attribute("aria-current", "true")
-    expect(row.get_by_role("textbox", name="Passage name")).to_have_count(0)
-    row.get_by_role("button", name="Rename", exact=False).click()
     field = row.get_by_role("textbox", name="Passage name")
-    expect(field).to_be_focused()
-    field.press("Escape")
+    original = title.inner_text()
+    title.scroll_into_view_if_needed()
+    bounds = title.bounding_box()
+    phone.touchscreen.tap(bounds["x"] + 4, bounds["y"] + bounds["height"] / 2)
+    expect(row.locator(".pr-loop-row")).to_have_attribute("aria-current", "true")
+    expect(field).to_have_count(0)
+
+    def rename():
+        row.get_by_role("button", name="More actions for").click()
+        row.get_by_role("button", name="Rename", exact=True).click()
+        expect(field).to_be_focused()
+
+    rename()
+    field.fill("Discard this draft")
+    row.get_by_role("button", name="Cancel rename").click()
+    expect(title).to_have_text(original)
+    rename()
+    field.fill("Mobile practice")
+    row.get_by_role("button", name="Save name").click()
+    expect(title).to_have_text("Mobile practice")
+    phone.reload()
+    expect(title).to_have_text("Mobile practice")
+    rename()
+    field.fill(original)
+    field.press("Enter")
     loop = phone.get_by_test_id("loop-row").filter(has=phone.locator('[data-kind="loop"]')).first
     loop.get_by_role("button", name="Play loop").click()
     expect(phone.get_by_test_id("play")).to_have_attribute("aria-label", "Pause")
@@ -545,6 +578,7 @@ def check(browser, base, directory):
     guest.goto(video_share)
     expect(guest.get_by_role("link", name="Open my library copy")).to_be_visible()
     guest.get_by_role("link", name="Open my library copy").click()
+    guest.get_by_role("button", name="More actions for").first.click()
     guest.get_by_test_id("loop-edit-toggle").first.click()
     name = guest.locator(".pr-loop-name")
     name.fill("Local draft")

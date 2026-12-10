@@ -333,11 +333,8 @@ def run(browser, url, trial=False):
                 toggle.click()
             row = page.get_by_test_id("loop-row")
             expect(row).to_be_visible()
-            if page.viewport_size["width"] <= 640:
-                row.get_by_role("button", name="Rename", exact=False).click()
-                row.get_by_role("button", name="Edit details").click()
-            else:
-                row.get_by_test_id("loop-edit-toggle").click()
+            row.get_by_role("button", name="More actions for").click()
+            row.get_by_test_id("loop-edit-toggle").click()
             page.get_by_role("textbox", name="Notes for Bookmark 1").fill(text)
             page.get_by_test_id("loop-edit-toggle").click()
         edit_note(phone, "Use the slide")
@@ -378,6 +375,17 @@ def run(browser, url, trial=False):
         laptop.get_by_role("button", name="Delete list").click()
         laptop.get_by_role("dialog").get_by_role("button", name="Delete list").click()
         expect(remote_list).to_have_count(0, timeout=35000)
+        # A bookmark starred in the player appears in the other client's Starred library.
+        laptop.goto(url + "#/video/bbbbbbbbbbb?sim=1")
+        laptop.get_by_test_id("save-loop").click()
+        bookmark_star = laptop.get_by_role("button", name="Star bookmark")
+        bookmark_star.click()
+        phone.goto(url + "#/library?kind=starred")
+        favorite = phone.get_by_role("button", name="Star bookmark")
+        expect(favorite).to_have_attribute("aria-pressed", "true", timeout=35000)
+        favorite.click()
+        expect(favorite).to_have_count(0)
+        expect(bookmark_star).to_have_attribute("aria-pressed", "false", timeout=35000)
         # Practice speeds travel with the list and its loop, including removal of an override.
         laptop.goto(url + "#/video/bbbbbbbbbbb?sim=1")
         laptop.locator(".pr-timing summary").click()

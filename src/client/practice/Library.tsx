@@ -1,3 +1,4 @@
+import { ChannelLink } from './ChannelLink';
 import { useYouTubeHost } from './youtubeHost';
 import { ListDestination } from './ListDestination';
 import { LoopStar } from './LoopStar';
@@ -276,10 +277,6 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                     <span className="pr-lrow-name"><span className="pr-kind" aria-hidden="true">{e.kind === 'point' ? '⚑' : '↻'}</span> {e.name}
                       {active && <span className={`pr-badge ${playback}`}>{PLAYBACK_LABEL[playback]}</span>}</span>
                     <span className="pr-lrow-vid">{e.videoTitle}</span>
-                    {creditsOf(e).length > 0 && (
-                      <span className="pr-lrow-who" data-testid="lib-credits">{creditsOf(e).map((c, i) => (
-                        <span key={c.label} className="pr-credit">{i > 0 && <span aria-hidden="true"> · </span>}<span className="pr-credit-l">{c.label}:</span> <b>{c.value}</b></span>))}</span>
-                    )}
                     <span className="pr-lrow-time" data-kind={e.kind}>
                       <span className="pr-time">{fmtTime(e.startMs, true)}</span>{e.endMs !== null && <>–<span className="pr-time">{fmtTime(e.endMs, true)}</span> · {secs(e.endMs - e.startMs)}s</>}{e.endMs === null && ' · bookmark'}
                     </span>
@@ -291,6 +288,10 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                   }} />}
                   {active && e.kind === 'loop' && <ListDestination label="Add to list" items={[{ key: e.key, name: e.name }]} />}
                   <ShareButton videoId={e.videoId} passage={{ id: e.loopId, name: e.name }} /></div>
+                    {creditsOf(e).length > 0 && (
+                      <span className="pr-lrow-who" data-testid="lib-credits">{creditsOf(e).map((c, i) => (
+                        <span key={c.label} className="pr-credit">{i > 0 && <span aria-hidden="true"> · </span>}<span className="pr-credit-l">{c.label}:</span> <b>{c.label === 'Performer' ? c.value : <ChannelLink channel={e.channel} />}</b></span>))}</span>
+                    )}
                   {e.tags.length > 0 && (
                     <div className="pr-tagrow pr-lrow-tags">{e.tags.map((t) => (
                       <button type="button" key={t} className={`pr-tag${tags.includes(t) ? ' on' : ''}${(e.videoTags ?? []).includes(t) && !(e.ownTags ?? []).includes(t) ? ' inh' : ''}`} aria-pressed={tags.includes(t)} onClick={() => toggleTag(t)}

@@ -1,3 +1,4 @@
+import { ChannelLink, shelfUrl } from './ChannelLink';
 import { LoopStar } from './LoopStar';
 import { OpenVideoForm } from './OpenVideoForm';
 import { practiceNav as nav } from './videoNavigation';
@@ -34,7 +35,7 @@ export function PracticePage({ videoId, navigate, route }: { route?: string; vid
   if (route && /^#\/lists(?:[/?]|$)/.test(route)) return <PracticeLists key={route} route={route}/>;
   if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
   if (videoId === LIBRARY_ID) return <Library key={route} navigate={navigate} Player={PlayerView} />;   // `library` is not an 11-character video id, so it can never collide with one
-  return videoId ? <PlayerView key={route ?? videoId} videoId={videoId} navigate={navigate} /> : <Landing navigate={navigate} />;
+  return videoId ? <PlayerView key={route ?? videoId} videoId={videoId} navigate={navigate} /> : <Landing navigate={navigate} params={new URLSearchParams(route?.split('?')[1])} />;
 }
 export const LIBRARY_ID = 'library';
 
@@ -48,11 +49,27 @@ export function countsLabel(loops: number, points: number): string {
 
 const SearchIcon = () => (<svg className="pr-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M15.5 15.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>);
 
-function Landing({ navigate }: { navigate: (p: string) => void }) {
+function Landing({ navigate, params }: { navigate: (p: string) => void; params: URLSearchParams }) {
   const [shelf, setShelf] = useState<ShelfItem[] | null>(null);
   const [shelfError, setShelfError] = useState('');
   const [lib, setLib] = useState<LibraryEntry[] | null>(null);
   const [libQ, setLibQ] = useState('');
+  const channel = params.get('channel')?.trim() ?? '';
+  const search = params.get('search') ?? '';
+  const shelfHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (channel) shelfHeading.current?.focus(); }, [channel]);
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filtering = !!channel || terms.length > 0;
+  const visibleVideos = (shelf ?? []).filter(video => {
+    if (channel && video.channel.trim().toLowerCase() !== channel.toLowerCase()) return false;
+    const text = [video.title, video.channel, video.videoId].join(' ').toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
+  function updateSearch(value: string) {
+    const oldURL = location.href;
+    history.replaceState(history.state, '', shelfUrl(channel, value));
+    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
+  }
   const [allRecent, setAllRecent] = useState(false);
   useEffect(() => { practiceApi.library().then(setLib, () => setLib([])); }, []);
   const stats = libraryStats(lib ?? []);
@@ -82,34 +99,45 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
       </section>
       <div className="pr-home-workspace">
       <section className={shelf?.length ? "pr-recent populated" : "pr-recent"} aria-labelledby="pr-shelf-h">
-        <h2 id="pr-shelf-h">Continue practicing</h2>
+        <h2 id="pr-shelf-h" tabIndex={-1} ref={shelfHeading}>Continue practicing</h2>
+        {(!!shelf?.length || filtering) && <>
+          <label className="pr-field pr-shelf-search">
+            <SearchIcon />
+            <input type="search" placeholder="Search videos by title or channel" aria-label="Search saved videos"
+              value={search} onChange={event => updateSearch(event.target.value)} />
+          </label>
+          {channel && <div className="pr-shelf-channel"><span>Channel · <b>{channel}</b></span>
+            <a href={shelfUrl('', search)} aria-label="Clear channel filter">Clear</a></div>}
+        </>}
+        {filtering && shelf && !shelfError && <p className="pr-fine" role="status">{visibleVideos.length
+          ? `${visibleVideos.length} video${visibleVideos.length === 1 ? '' : 's'}` : 'No saved videos match.'}</p>}
         {shelf === null && <p className="pr-fine">Loading…</p>}
         {shelfError && <p className="pr-error" role="alert">Could not load your shelf: {shelfError}</p>}
-        {shelf && shelf.length === 0 && !shelfError && <p className="pr-fine" data-testid="shelf-empty">Nothing yet — videos you practice show up here with your place, speed and last loop.</p>}
-        <ul className={allRecent ? "pr-shelf expanded" : "pr-shelf"} data-testid="shelf">
-          {(shelf ?? []).map((s) => (
+        {shelf && shelf.length === 0 && !filtering && !shelfError && <p className="pr-fine" data-testid="shelf-empty">Nothing yet — videos you practice show up here with your place, speed and last loop.</p>}
+        <ul className={allRecent || filtering ? "pr-shelf expanded" : "pr-shelf"} data-testid="shelf">
+          {visibleVideos.map((s) => (
             <li key={s.videoId} className="pr-card">
-              <a href={nav(s.videoId)} onClick={(e) => { e.preventDefault(); navigate(nav(s.videoId)); }} className="pr-card-main" aria-label={`Resume ${s.title}`}>
+              <div className="pr-card-main">
                 <img src={s.thumbnail} alt="" loading="lazy" width={320} height={180} onError={e => {
                   e.currentTarget.classList.add('pr-thumbnail-fallback');
                   e.currentTarget.src = import.meta.env.BASE_URL + 'practice-favicon.svg';
                 }} />
                 <span className="pr-card-body">
-                  <span className="pr-card-title">{s.title}</span>
-                  {s.channel && <span className="pr-card-sub">{s.channel}</span>}
+                  <a href={nav(s.videoId)} className="pr-card-title pr-resume-link" aria-label={`Resume ${s.title}`}>{s.title}</a>
+                  {s.channel && <span className="pr-card-sub"><ChannelLink channel={s.channel} /></span>}
                   <span className="pr-card-resume">{s.speed}× · {countsLabel(s.loopCount, s.pointCount)}</span>
                   {s.lastLoopName && <span className="pr-card-loop">{s.lastKind === 'point' ? '⚑ Last bookmark' : '↻ Last loop'}: <b>{s.lastLoopName}</b></span>}
                   {s.noteSnippet && <span className="pr-card-note">“{s.noteSnippet}”</span>}
                 </span>
                 <strong className="pr-resume-action">{s.lastPositionMs >= 1000 ? `▶ Resume at ${fmtTime(s.lastPositionMs)}` : '▶ Start lesson'}</strong>
-              </a>
+              </div>
               <details className="pr-card-menu"><summary aria-label={`Options for ${s.title}`}>⋯</summary>
               <button aria-label={`Remove ${s.title} from the shelf`} title="Remove from shelf (loops are deleted with it)"
                 onClick={() => { if (confirm(`Remove “${s.title}” and its ${countsLabel(s.loopCount, s.pointCount)} from LoopMe?`)) void practiceApi.forget(s.videoId).then(refreshLibrary).catch(e => setShelfError(e.message)); }}>Remove video</button></details>
             </li>
           ))}
         </ul>
-        {(shelf?.length ?? 0) > 1 && <button className="pr-recent-toggle" aria-expanded={allRecent} onClick={() => setAllRecent(!allRecent)}>
+        {!filtering && (shelf?.length ?? 0) > 1 && <button className="pr-recent-toggle" aria-expanded={allRecent} onClick={() => setAllRecent(!allRecent)}>
           {allRecent ? 'Show latest only' : `Show all ${shelf!.length} videos`}
         </button>}
       </section>
@@ -278,6 +306,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   );
 
   const artist = s.video?.artist ?? '';
+  const credits = <>{artist && artist !== channel && <>{artist}{channel && ' · '}</>}{channel && <ChannelLink channel={channel} />}</>;
   // The item to hand back: what the working range says, else the one the library sent us to edit (the range may not have been persisted yet).
   const libItem = currentId ?? (editWanted && s.loops.some((l) => l.id === editWanted) ? editWanted : null);
   const libHref = libraryLinkFor({ videoId, loopId: libItem }, true);
@@ -286,7 +315,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
     <Root className={`pr pr-player${embedded ? ' embedded' : ''}`} {...themeAttrs} ref={wrap as React.RefObject<HTMLDivElement>} tabIndex={-1}>
       {embedded && videoIdOrNull &&
         <header className="pr-embed-top">
-          <div className="pr-titles"><h2 title={title}>{title}</h2>{(artist || channel) && <span className="pr-channel">{[artist, artist && channel !== artist ? channel : ''].filter(Boolean).join(' · ') || channel}</span>}</div>
+          <div className="pr-titles"><h2 title={title}>{title}</h2>{(artist || channel) && <span className="pr-channel">{credits}</span>}</div>
           <a className="pr-yt" href={nav(videoId, null, currentId)} onClick={(e) => { e.preventDefault(); navigate(nav(videoId, posRound(s.posMs), currentId)); }}>Edit in full player →</a>
           <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">YouTube ↗</a>
         </header>
@@ -304,7 +333,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             <h1>{passage?.name || title}</h1>
             {passage?.name && <p className="pr-session-source">{title}</p>}
             <div className="pr-session-credits">
-              {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{[artist, channel !== artist ? channel : ''].filter(Boolean).join(' · ')}</span>}
+              {(artist || channel) && <span className="pr-channel" data-testid="player-artist">{credits}</span>}
             </div>
             <div className="pr-session-share">
               {passage && !snapshot && !passage.id.startsWith('tmp-') && !isPoint(passage) &&

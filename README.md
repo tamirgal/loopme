@@ -18,6 +18,7 @@ Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save t
 
 - **Find a phrase.** Search the **Loop library** by passage name, song, artist, channel, note, or tag. Play a result, then choose **Next** to move through the matches.
 - **Build up speed.** Open **Metronome** to set the tempo and accents. Its trainer can raise the tempo gradually as you play.
+- **Find a video.** Search by title or channel in **Continue practicing**. Select a channel name in the player or a list to see all your saved videos from that channel.
 - **Star a loop.** Select the star beside a saved loop in the player or library. Choose **Starred loops** in the library filter to practice your favorites. Stars follow your library through backups and Drive sync and stay private when you share a link.
 - **Keep a single moment.** With A and B clear, press <kbd>M</kbd> to bookmark the playhead. When you open a timestamped YouTube link, **Save linked instant** keeps the original timestamp even after playback moves on.
 

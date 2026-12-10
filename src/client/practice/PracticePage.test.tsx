@@ -29,7 +29,7 @@ describe('Practice landing', () => {
   });
   it('shows the Continue practicing shelf with place, speed, last loop and note', async () => {
     render(<PracticePage videoId={null} navigate={() => {}} />);
-    const card = await screen.findByLabelText('Resume Autumn Leaves');
+    const card = (await screen.findByRole('link', { name: 'Resume Autumn Leaves' })).closest('li')!;
     expect(card.textContent).toContain('Resume at 1:23');
     expect(card.textContent).toContain('0.75×');
     expect(card.textContent).toContain('2 loops · 1 bookmark');

@@ -1,3 +1,4 @@
+import { ChannelLink } from './ChannelLink';
 import { useYouTubeHost } from './youtubeHost';
 import { CompactVideoButton, useCompactVideo } from './CompactVideo';
 import { PracticeActionIcon } from './PracticeActionIcon';
@@ -395,6 +396,7 @@ export function PracticeLists({ route }: { route: string }) {
                         <div>
                           <strong>{name}</strong>{run && item.speed !== undefined && <span className="routine-rate-mark"> {item.speed}×</span>}
                           <small>
+                            {loop?.channel && <><ChannelLink channel={loop.channel} /> · </>}
                             {loop
                               ? (loop.videoTitle || loop.videoId) +
                                 ' · ' +
@@ -565,7 +567,7 @@ export function PracticeLists({ route }: { route: string }) {
                           <span>
                             {e.name}
                             <small>
-                              {e.channel && e.channel + ' · '}{e.videoTitle || e.videoId}
+                              {e.channel && <><ChannelLink channel={e.channel} /> · </>}{e.videoTitle || e.videoId}
                               {exists ? ' · Already added' : ''}
                             </small>
                           </span>

@@ -1,5 +1,11 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { OpenVideoForm } from './OpenVideoForm';
+
 /** Stable destinations across LoopMe. A player can supply its contextual return to the library. */
 export function PracticeNav({ libraryHref = '#/library' }: { libraryHref?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => { if (open) dialog.current?.showModal(); }, [open]);
   const path = location.hash.split('?')[0];
   const links = [
     { name: 'Home', href: '#/', active: path === '#/', icon: 'm3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9' },
@@ -14,5 +20,12 @@ export function PracticeNav({ libraryHref = '#/library' }: { libraryHref?: strin
         stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icon}/></svg>
       {name}
     </a>)}
+    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
+      New video
+    </button>
+    <dialog ref={dialog} className="pr-new-video" aria-label="New video" onClose={() => setOpen(false)}>
+      {open && <OpenVideoForm cancel={() => dialog.current?.close()} navigate={route => { dialog.current?.close(); location.hash = route; }} />}
+    </dialog>
   </nav>;
 }

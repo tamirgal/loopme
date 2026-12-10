@@ -1,3 +1,4 @@
+import { openPastedVideo } from './client/practice/videoNavigation';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PracticePage } from './client/practice/PracticePage';
@@ -27,7 +28,11 @@ function App() {
       setRoute(location.hash);
     };
     window.addEventListener('hashchange', update);
-    return () => window.removeEventListener('hashchange', update);
+    window.addEventListener('paste', openPastedVideo);
+    return () => {
+      window.removeEventListener('hashchange', update);
+      window.removeEventListener('paste', openPastedVideo);
+    };
   }, []);
   const path = route.split('?')[0];
   const demo = !route || path === '#/demo';

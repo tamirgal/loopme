@@ -68,9 +68,9 @@ export function planRecovery(
       if (!locked && choices[id] === 'device') Object.assign(dest, { [field]: v[field] });
     }
   }
-  const content = (i: Item) => [i.name, i.startMs, i.endMs, i.notes, [...(i.tags ?? [])].sort()];
+  const content = (i: Item) => [i.name, i.startMs, i.endMs, i.notes, !!i.starred, [...(i.tags ?? [])].sort()];
   const show = (i: Item) =>
-    [i.name, i.startMs + '–' + (i.endMs ?? 'bookmark') + ' ms', i.notes, (i.tags ?? []).join(', ')]
+    [i.name, i.starred ? 'Starred' : 'Unstarred', i.startMs + '–' + (i.endMs ?? 'bookmark') + ' ms', i.notes, (i.tags ?? []).join(', ')]
       .filter(Boolean)
       .join('\n');
   for (const i of device.items) {

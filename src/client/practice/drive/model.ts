@@ -8,6 +8,7 @@ export const listEntity = (id: string) => '@list:' + id;
 export const isListEntity = (id: string) => id.startsWith('@list:');
 type Field =
   | 'listSpeed'
+  | 'starred'
   | 'loopSpeed'
   | 'listName'
   | 'listRule'
@@ -37,6 +38,7 @@ const pathSchema = z.tuple(
     z.string().min(1).nullable(),
     z.enum([
       'listSpeed',
+      'starred',
       'loopSpeed',
       'listEntry',
       'listName',
@@ -81,6 +83,7 @@ const keyOf = (v: string, i: string | null, f: Field, t?: string) =>
 export function editFileKind(key: string) {
   const [entity, , field] = pathOf(key);
   if (field === 'listSpeed' || field === 'loopSpeed') return 'speed-edits';
+  if (field === 'starred') return 'star-edits';
   if (field === 'lastOpenedAt') return 'activity-edits';
   return isListEntity(entity) ? 'list-edits' : 'edits';
 }
@@ -91,7 +94,7 @@ export function validateBatch(raw: unknown): Batch {
     const p = pathSchema.parse(JSON.parse(w.key));
     const [, item, field, tag] = p,
       value = w.value;
-    const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing'];
+    const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing', 'starred'];
     const videoFields = ['lastOpenedAt', 'present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
     let valid =
       (isListEntity(p[0])
@@ -119,7 +122,7 @@ export function validateBatch(raw: unknown): Batch {
       valid &&= typeof value === 'string' && value.length > 0 && value.length <= 80;
     else if (field === 'tag')
       valid &&= !!tag && normalizeTag(tag) === tag && typeof value === 'boolean';
-    else if (field === 'present') valid &&= typeof value === 'boolean';
+    else if (field === 'present' || field === 'starred') valid &&= typeof value === 'boolean';
     else if (field === 'timing')
       valid &&= Array.isArray(value) && (value[1] === null || value[1] - value[0] >= MIN_LOOP_MS);
     else if (field === 'durationMs') valid &&= typeof value === 'number';
@@ -143,6 +146,7 @@ export function project(b: Backup): Projection {
     put('createdAt', row.createdAt);
     for (const t of row.tags ?? []) put('tag', true, t);
     if ('id' in row) {
+      if (row.starred) put('starred', true);
       put('name', row.name);
       put('notes', row.notes);
       put('timing', [row.startMs, row.endMs]);
@@ -186,7 +190,7 @@ export function makeBatch(
     if (same(value, before.get(key))) continue;
     const [video, item, field] = pathOf(key);
     const present = keyOf(video, item, 'present');
-    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed')
+    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed' && field !== 'starred')
       continue;
     if (field === 'lastOpenedAt') {
       // A visit neither restores a deleted video nor supersedes a newer visit.
@@ -362,6 +366,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
         updatedAt: oldItems.get(JSON.stringify([videoId, id]))?.updatedAt ?? createdAt,
         startMs: timing[0],
         endMs: timing[1],
+        starred: get('starred') === true,
         name: get('name') as string,
         notes: get('notes') as string,
         tags: list,

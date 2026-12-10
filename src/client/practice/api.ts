@@ -27,7 +27,7 @@ const videoSchema = z.object({
   range, lastLoopId: z.string().nullable(), createdAt: date, updatedAt: date, lastOpenedAt: date,
 }).strict();
 const itemSchema = z.object({
-  videoId: vid, id: z.string().min(1), name: z.string(), notes: z.string(), tags,
+  videoId: vid, id: z.string().min(1), name: z.string(), notes: z.string(), tags, starred: z.boolean().default(false).optional(),
   startMs: ms, endMs: ms.nullable(), createdAt: date, updatedAt: date,
 }).strict().refine(l => l.endMs === null || l.endMs - l.startMs >= MIN_LOOP_MS);
 const backupSchema = z.object({
@@ -50,13 +50,20 @@ interface Schema extends DBSchema {
   items: { key: [string, string]; value: Item; indexes: { byVideo: string } };
 }
 async function connect(name = namespace) {
-  const db = await openDB<Schema>(name, 3, { upgrade(db, old) {
+  const db = await openDB<Schema>(name, 4, { async upgrade(db, old, _version, tx) {
     if (old < 1) {
       db.createObjectStore('videos', { keyPath: 'videoId' });
       db.createObjectStore('items', { keyPath: ['videoId', 'id'] }).createIndex('byVideo', 'videoId');
     }
     if(old<3){db.createObjectStore('lists',{keyPath:'id'});db.createObjectStore('migrations');}
     if (old < 2) db.createObjectStore('drive');
+    if (old > 0 && old < 4) {
+      let cursor = await tx.objectStore('items').openCursor();
+      while (cursor) {
+        await cursor.update({ ...cursor.value, starred: false });
+        cursor = await cursor.continue();
+      }
+    }
   }, blocked() { window.dispatchEvent(new Event('loopme-storage-blocked')); }, blocking() { db.close(); connection = undefined; } });
   // The released list editor used a separate database. Upgrading it fences older
   // writers before reading the snapshot. The destination marker commits with all lists.
@@ -221,7 +228,7 @@ export const practiceApi = {
     await tx.objectStore('videos').put({ ...record, lastLoopId: item.id, updatedAt: now() });
     return item;
   }),
-  patchLoop: (id: string, loopId: string, patch: Partial<Pick<PracticeLoop,'tags'|'startMs'|'endMs'|'notes'|'name'>>) => transaction('readwrite', async tx => {
+  patchLoop: (id: string, loopId: string, patch: Partial<Pick<PracticeLoop,'starred'|'tags'|'startMs'|'endMs'|'notes'|'name'>>) => transaction('readwrite', async tx => {
     const store = tx.objectStore('items');
     const old = await store.get([id,loopId]);
     if (!old) throw new Error('This item was removed. Refresh the library.');
@@ -329,7 +336,7 @@ export const mergeShare = (backup: Backup, review: SharePreview, choices: ShareC
     const items = tx.objectStore('items');
     for (const item of current.items) await items.add(item);
     for (const [index, conflict] of current.conflicts.entries()) {
-      if (choices[index] === 'shared') await items.put(conflict.shared);
+      if (choices[index] === 'shared') await items.put({ ...conflict.shared, starred: !!conflict.local.starred });
       if (choices[index] === 'both') await items.add({ ...conflict.shared, id: conflict.copyId });
     }
     return {};

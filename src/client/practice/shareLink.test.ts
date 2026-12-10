@@ -13,5 +13,7 @@ it('round-trips compact records, Unicode, arbitrary imported IDs and date format
     items: [{ ...base, id: uuid, videoId: video.videoId, endMs: 602, tags: ['slow'] },
       { ...base, id: 'cue/01', videoId: 'bbbbbbbbbbb' }] });
   expect(unpackLibrary(packLibrary(backup))).toEqual(backup);
+  const starred = { ...backup, items: backup.items.map(item => ({ ...item, starred: true })) };
+  expect(unpackLibrary(packLibrary(starred))).toEqual(backup);
   expect(() => unpackLibrary(Uint8Array.of(0x91))).toThrow();
 });

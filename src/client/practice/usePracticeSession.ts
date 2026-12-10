@@ -396,7 +396,7 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     setFlashId(loop.id); setSelectedId(loop.id);
   }, [api, loopOver, videoId, sync, setRange, seek, persistSoon]);
 
-  const editLoop = useCallback((id: string, patch: Partial<Pick<PracticeLoop, 'name' | 'notes' | 'tags'>>, immediate = false) => {
+  const editLoop = useCallback((id: string, patch: Partial<Pick<PracticeLoop, 'name' | 'notes' | 'tags' | 'starred'>>, immediate = false) => {
     setLoops((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)));
     sync.edit(id, patch, immediate);
   }, [sync]);

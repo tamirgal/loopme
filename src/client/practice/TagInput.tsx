@@ -56,7 +56,7 @@ export function TagInput({ tags, vocab, onChange, label, inputLabel, placeholder
       <span className="pr-tf-label">{label}</span>
       <div className="pr-tagrow" role="list" aria-label={`${label} applied`}>
         {tags.length === 0 && <span className="pr-fine" role="listitem">none yet</span>}
-        {tags.map((t) => (
+        {tags.slice().sort().map((t) => (
           <span key={t} role="listitem" className="pr-tag on" data-testid={`${testId}-chip`}>#{t}
             <button type="button" className="pr-tag-x" aria-label={`Remove ${label.toLowerCase()} ${t}`} onClick={() => onChange(removeTag(tags, t))}>×</button></span>))}
       </div>

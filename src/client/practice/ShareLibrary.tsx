@@ -82,7 +82,7 @@ export function SharedLibrary({ route, renderVideo }: {
             <legend>{backup?.videos.find(v => v.videoId === local.videoId)?.title || local.videoId}</legend>
             {[local, shared].map((item, n) => <p key={n}><strong>{n ? 'Shared' : 'Local'} · {item.name}</strong><br />
               {fmtTime(item.startMs, true)}{item.endMs !== null && ' – ' + fmtTime(item.endMs, true)}
-              {item.tags?.map(t => ' #' + t).join('')}{item.notes && ' · ' + item.notes}</p>)}
+              {item.tags?.slice().sort().map(t => ' #' + t).join('')}{item.notes && ' · ' + item.notes}</p>)}
             <label>Version to save <select value={choices[index] ?? 'local'} onChange={e => {
               const next = choices.slice(); next[index] = e.target.value as ShareChoice; setChoices(next);
             }}><option value="local">Keep local version</option><option value="shared">Use shared version</option><option value="both">Keep both</option></select></label>

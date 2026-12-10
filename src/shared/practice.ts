@@ -27,7 +27,7 @@ export interface PracticeVideo {
   videoId: string;
   title: string;
   channel: string;
-  /** Optional, editable performer (e.g. "John Nathan Cordy") — distinct from the uploader (`channel`). Older records have none. */
+  /** Optional, editable performer — distinct from the uploader (`channel`). Older records have none. */
   artist?: string;
   /** Optional video-level tags (normalised). Every loop/bookmark of this video — existing and future — inherits them dynamically; never copied into the items. */
   tags?: string[];
@@ -47,6 +47,7 @@ export interface PracticeVideo {
 
 /** One card of the "Continue practicing" shelf. */
 export interface ShelfItem {
+  artist?: string;
   videoId: string;
   title: string;
   channel: string;
@@ -386,6 +387,7 @@ export function shelfItem(v: PracticeVideo): ShelfItem {
     videoId: v.videoId,
     title: v.title || v.videoId,
     channel: v.channel,
+    artist: v.artist,
     thumbnail: thumbnailUrl(v.videoId),
     lastPositionMs: v.lastPositionMs,
     speed: v.speed,

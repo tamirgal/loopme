@@ -244,7 +244,9 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-lib-filters { grid-area: filters; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px; padding: 12px; }
 .pr-lib-searchrow { display: flex; gap: 8px; }
 .pr-lib-searchrow input[type=search] { flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--panel-line); background: var(--field); color: var(--ink); min-height: 44px; }
-.pr-lib-searchrow select { font: inherit; border-radius: 8px; border: 1px solid var(--panel-line); background: var(--field); color: var(--ink); padding: 0 8px; min-height: 44px; }
+.pr-library-kinds { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
+.pr .pr-library-kinds button { min-height: 44px; padding: 4px 7px; background: transparent; color: var(--ink2); border-color: transparent; }
+.pr .pr-library-kinds button[aria-pressed="true"] { background: var(--amber-soft); color: var(--ink); border-color: var(--time); font-weight: 700; }
 .pr-lib-count { margin: 8px 2px 0; font-size: 13px; color: var(--ink2); }
 .pr-nowbar { grid-area: nowbar; z-index: 2; display: flex; align-items: center; gap: 10px; background: var(--char); color: var(--char-ink); border-radius: 12px; padding: 8px 10px; }
 .pr .pr-nowbar button { background: var(--char2); color: var(--char-ink); border-color: var(--char-line); min-width: 84px; }

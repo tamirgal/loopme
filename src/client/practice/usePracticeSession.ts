@@ -300,7 +300,13 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
   const sync = useMemo(() => new LoopSync({
     add: (body) => api.addLoop(videoId, body),
     patch: (id, patch) => api.patchLoop(videoId, id, patch).then(
-      (r) => { if (patch.tags) bumpTags(); return r; },
+      (r) => {
+        if (patch.tags) bumpTags();
+        if (patch.starred !== undefined && recordFor.current === videoId) {
+          setLoops(loops => loops.map(loop => loop.id === id ? { ...loop, starred: patch.starred } : loop));
+        }
+        return r;
+      },
       (e: Error) => {
         // The chips showed the edit at once; if the database refused it, show what is REALLY saved instead of a tag that is not.
         if (patch.tags) void api.video(videoId).then((v) => setLoops((l) => l.map((x) => {
@@ -397,8 +403,12 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
   }, [api, loopOver, videoId, sync, setRange, seek, persistSoon]);
 
   const editLoop = useCallback((id: string, patch: Partial<Pick<PracticeLoop, 'name' | 'notes' | 'tags' | 'starred'>>, immediate = false) => {
-    setLoops((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    const { starred, ...optimistic } = patch;
+    if (Object.keys(optimistic).length) {
+      setLoops(loops => loops.map(loop => loop.id === id ? { ...loop, ...optimistic } : loop));
+    }
     sync.edit(id, patch, immediate);
+    if (starred !== undefined) void sync.flush(id);
   }, [sync]);
   /** The performer of this video (optional; '' clears it). Saved at once — it is a discrete edit, not typing. */
   const setArtist = useCallback((artist: string) => {

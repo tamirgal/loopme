@@ -43,6 +43,19 @@ const mount = async () => {
 const rowsText = () => screen.getAllByTestId('lib-row').map((r) => r.querySelector('.pr-lrow-name')!.textContent!.replace(/\s+/g, ' ').trim());
 const search = (v: string) => fireEvent.change(screen.getByTestId('lib-search'), { target: { value: v } });
 
+it('sorts filtered passages by date added and auditions them in displayed order', async () => {
+  vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, addedAtMs: i })));
+  await mount();
+  search('slow');
+  const sort = screen.getByRole('combobox', { name: 'Sort by' });
+  fireEvent.change(sort, { target: { value: 'newest' } });
+  expect(rowsText()).toEqual([expect.stringContaining('Intro'), expect.stringContaining('Bend lick')]);
+  fireEvent.click(screen.getByTestId('lib-next'));
+  expect(screen.getByTestId('stub-player').textContent).toContain('vidBBBBBBBB|b1');
+  fireEvent.change(sort, { target: { value: 'oldest' } });
+  expect(rowsText()).toEqual([expect.stringContaining('Bend lick'), expect.stringContaining('Intro')]);
+});
+
 it('opens starred loops in one click and keeps the search when switching back to All', async () => {
   vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, starred: i === 0 })));
   await mount();

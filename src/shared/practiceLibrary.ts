@@ -14,6 +14,7 @@ export interface LibraryEntry {
   artist: string;
   loopId: string;
   starred?: boolean;
+  addedAtMs?: number;
   name: string;
   notes: string;
   /** Effective tags: the de-duplicated union of `videoTags` (inherited) and `ownTags` (assigned to this item). */
@@ -104,7 +105,7 @@ export function entryOf(v: PracticeVideo, l: PracticeLoop): LibraryEntry {
   return {
     key: `${v.videoId}:${l.id}`, videoId: v.videoId,
     videoTitle: v.title || v.videoId, channel: v.channel || '', artist: (v.artist ?? '').trim(),
-    loopId: l.id, starred: !!l.starred, name: l.name, notes: l.notes ?? '',
+    loopId: l.id, addedAtMs: Date.parse(l.createdAt), starred: !!l.starred, name: l.name, notes: l.notes ?? '',
     tags: unionTags(v.tags, l.tags), videoTags: normalizeTags(v.tags), ownTags: normalizeTags(l.tags),
     startMs: l.startMs, endMs: isPoint(l) ? null : (l.endMs as number), kind: isPoint(l) ? 'point' : 'loop',
   };

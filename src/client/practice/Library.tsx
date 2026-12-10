@@ -20,7 +20,10 @@ import type { PlaybackState, PlayerViewProps } from './PracticePage';
 const LAST_KEY = namespace + ':library:last';
 const INPUTS = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
 
-interface Saved extends LibraryQuery { listTop: number; winTop: number; }
+type LibrarySort = 'playlist' | 'newest' | 'oldest';
+const librarySort = (value: unknown): LibrarySort => value === 'newest' || value === 'oldest' ? value : 'playlist';
+
+interface Saved extends LibraryQuery { sort: LibrarySort; listTop: number; winTop: number; }
 const readSaved = (): Saved | null => {
   try {
     const saved = JSON.parse(sessionStorage.getItem(LAST_KEY) ?? 'null');
@@ -60,6 +63,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   const init = useMemo(() => parseLibraryUrl(routeSearch()), []);
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [error, setError] = useState('');
+  const [sort, setSort] = useState(() => librarySort(readSaved()?.sort));
   const [q, setQ] = useState(init.q);
   const [tags, setTags] = useState(init.tags);
   const [kinds, setKinds] = useState(init.kinds);
@@ -86,8 +90,8 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   /** Where the results box starts in the DOCUMENT. The page offset is saved relative to this, because what sits above the list
    *  (the embedded player: loading → loaded) changes height after a reload, while the list itself is what the user was looking at. */
   const docTop = () => (scroller.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
-  const filtersRef = useRef<LibraryQuery>({ q: init.q, tags: init.tags, kinds: init.kinds });
-  filtersRef.current = { q, tags, kinds };
+  const filtersRef = useRef({ q, tags, kinds, sort });
+  filtersRef.current = { q, tags, kinds, sort };
   const persist = useCallback(() => { if (settled.current) writeSaved({ ...filtersRef.current, listTop: offsets.current.list, winTop: offsets.current.win }); }, []);
   /** Re-apply the saved offsets (only if they belong to THIS query/tags/kind). Retries while the layout settles; any user input ends it. */
   const restoreScroll = () => {
@@ -128,7 +132,16 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   }, [load]);
 
   const filters: LibraryQuery = useMemo(() => ({ q, tags, kinds }), [q, tags, kinds]);
-  const results = useMemo(() => searchLibrary(entries ?? [], filters), [entries, filters]);
+  const results = useMemo(() => {
+    const matches = searchLibrary(entries ?? [], filters);
+    if (sort === 'playlist') return matches;
+    return matches.sort((a, b) => {
+      const first = a.addedAtMs, second = b.addedAtMs;
+      if (first === undefined || !Number.isFinite(first)) return Number.isFinite(second) ? 1 : 0;
+      if (second === undefined || !Number.isFinite(second)) return -1;
+      return sort === 'newest' ? second - first : first - second;
+    });
+  }, [entries, filters, sort]);
   const terms = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const playback: PlaybackState = sel && reported?.nonce === sel.nonce ? reported.state : 'loading';   // a report for an older request is simply not this selection's
   const selKey = sel ? `${sel.videoId}:${sel.loopId}` : null;
@@ -170,7 +183,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     if (!settled.current) return;
     offsets.current.list = scroller.current?.scrollTop ?? 0; offsets.current.win = window.scrollY - docTop();
     persist();
-  }, [q, tags, kinds, persist]);
+  }, [q, tags, kinds, sort, persist]);
 
   // ---- "/" focuses the search — but never while typing somewhere (so a slash in a note or the search itself stays text)
   useEffect(() => {
@@ -248,6 +261,13 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                   {value === 'starred' && <span aria-hidden="true">★ </span>}{label}
                 </button>)}
             </div>
+            <label className="pr-lib-sort">Sort by
+              <select value={sort} onChange={(e) => setSort(librarySort(e.target.value))}>
+                <option value="playlist">Performer and video</option>
+                <option value="newest">Date added (newest first)</option>
+                <option value="oldest">Date added (oldest first)</option>
+              </select>
+            </label>
           </form>
           {allTags.length > 0 && (
             <div className="pr-tagrow" role="group" aria-label="Filter by tag" data-testid="tag-filters">

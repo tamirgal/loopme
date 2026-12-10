@@ -243,6 +243,8 @@ html:has(.pr) { background: var(--paper-root); }
 /* The player starts level with the bar (it spans both rows and leaves room for it), so the filters' height never opens a gap. */
 .pr-lib-player { grid-column: 2; grid-row: 1 / span 2; padding-top: 64px; min-width: 0; }
 @media (min-height: 940px) and (min-width: 1001px) { .pr-lib-player { position: sticky; top: 0; } }
+.pr-lib-sort { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pr-lib-sort select { font: inherit; padding: 6px 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field); color: var(--ink); }
 .pr-lib-empty { background: var(--panel); border: 1px dashed var(--panel-line); border-radius: 14px; padding: 40px 20px; text-align: center; }
 /* the empty state now lives INSIDE the persistent player's video box: stage colours (themed), not the page panel's */
 .pr-overlay.pr-lib-empty { background: var(--overlay); border: 0; border-radius: 0; color: var(--char-ink); }

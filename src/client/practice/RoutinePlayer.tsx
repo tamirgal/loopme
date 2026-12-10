@@ -1,4 +1,4 @@
-import { ChannelLink } from './ChannelLink';
+import { VideoCredits } from './CreditLink';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { type LibraryEngine, type PlayerAdapter } from './players';
 import { nearestRate } from '../../shared/practice';
@@ -160,7 +160,7 @@ export function RoutinePlayer({
         Loop {index + 1} of {steps.length} · {ruleLabel(rule)}
       </small>
       <h2>{loop.name}</h2>
-      <p>{loop.channel && <><ChannelLink channel={loop.channel} /> · </>}{loop.videoTitle || loop.videoId}</p>
+      <p>{(loop.channel || loop.artist) && <><VideoCredits {...loop} /> · </>}{loop.videoTitle || loop.videoId}</p>
       {status && <p role="status">{status}</p>}
       <p>
         {rule.mode === 'minutes'

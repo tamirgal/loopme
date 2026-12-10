@@ -58,8 +58,10 @@ export const removeTag = (list: string[] | undefined, tag: string): string[] => 
 export const unionTags = (...lists: (string[] | undefined)[]): string[] => {
   const out: string[] = [];
   for (const l of lists) for (const t of normalizeTags(l)) if (!out.includes(t)) out.push(t);
-  return out;
+  return out.sort();
 };
+
+const compareTags = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 
@@ -67,7 +69,7 @@ const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivit
 export const whoOf = (e: Pick<LibraryEntry, 'artist' | 'channel'>): string => e.artist || e.channel;
 
 export interface Credit { label: string; value: string }
-const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * Labelled credits for a row: the performer AND the YouTube channel, each named for what it is.
@@ -159,7 +161,7 @@ export function tagSuggestions(entries: LibraryEntry[], prefix = '', exclude: st
   const p = normalizeTag(prefix);
   return [...counts.entries()]
     .filter(([t]) => !exclude.includes(t) && (!p || t.includes(p)))
-    .sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))
+    .sort((a, b) => b[1] - a[1] || compareTags(a[0], b[0]))
     .slice(0, limit).map(([t]) => t);
 }
 
@@ -177,7 +179,7 @@ export function tagVocabulary(videos: PracticeVideo[]): TagCount[] {
     normalizeTags(v.tags).forEach(bump);
     for (const l of v.loops ?? []) normalizeTags(l.tags).forEach(bump);
   }
-  return [...counts.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || cmp(a.tag, b.tag));
+  return [...counts.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || compareTags(a.tag, b.tag));
 }
 
 /**

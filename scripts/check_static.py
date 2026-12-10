@@ -58,9 +58,11 @@ def check_shelf_filters(browser, base):
         dict(videoId=id, title=title, channel=name, durationMs=0, lastPositionMs=0,
              speed=1, range=dict(startMs=None, endMs=None, enabled=False), lastLoopId=None,
              createdAt=date, updatedAt=date, lastOpenedAt=date)
-        for id, title, name in [("aaaaaaaaaaa", "Picking", channel), ("bbbbbbbbbbb", "Chords", channel),
-                                ("ccccccccccc", "Picking again", channel + " Live")]
+        for id, title, name in [("aaaaaaaaaaa", "Picking", channel), ("bbbbbbbbbbb", "Chords", "Jazz Workshop"),
+                                ("ccccccccccc", "Picking again", channel + " Live"), ("ddddddddddd", "Interview", channel)]
     ]
+    videos[0]["artist"] = channel.lower()
+    videos[1]["artist"] = channel
     item = dict(videoId="aaaaaaaaaaa", id="verse", name="Verse", notes="", startMs=1000,
                 endMs=3500, createdAt=date, updatedAt=date)
     backup = dict(format="LoopMe", version=1, videos=videos, items=[item])
@@ -74,27 +76,29 @@ def check_shelf_filters(browser, base):
         search = page.get_by_role("searchbox", name="Search saved videos")
         search.fill("PICK")
         expect(shelf.locator("li:visible")).to_have_count(2)
-        shelf.get_by_role("link", name=channel, exact=True).click()
+        shelf.get_by_role("link", name=channel.lower(), exact=True).click()
         expect(search).to_have_value("")
-        expect(shelf.locator("li:visible")).to_have_count(2)
+        expect(shelf.locator("li:visible")).to_have_count(3)
         expect(shelf.get_by_role("link", name="Resume Chords")).to_be_visible()
+        shelf.locator("li").filter(has_text="Chords").get_by_role("link", name=channel, exact=True).click()
+        expect(shelf.locator("li:visible")).to_have_count(3)
         page.reload()
-        expect(shelf.locator("li:visible")).to_have_count(2)
+        expect(shelf.locator("li:visible")).to_have_count(3)
         search.fill("unknown")
         expect(page.get_by_text("No saved videos match.")).to_be_visible()
-        page.get_by_role("link", name="Clear channel filter").click()
+        page.get_by_role("link", name="Clear credit filter").click()
         expect(search).to_have_value("unknown")
         page.go_back()
-        expect(page.get_by_role("link", name="Clear channel filter")).to_be_visible()
+        expect(page.get_by_role("link", name="Clear credit filter")).to_be_visible()
         search.fill("")
         shelf.get_by_role("link", name=channel, exact=True).first.click()
-        expect(shelf.locator("li:visible")).to_have_count(2)
+        expect(shelf.locator("li:visible")).to_have_count(3)
         page.goto(base + "#/library?sim=1")
-        page.get_by_test_id("lib-row").get_by_role("link", name=channel, exact=True).click()
-        expect(shelf.locator("li:visible")).to_have_count(2)
+        page.get_by_test_id("lib-row").get_by_role("link", name=channel.lower(), exact=True).click()
+        expect(shelf.locator("li:visible")).to_have_count(3)
         page.goto(base + "#/video/aaaaaaaaaaa?sim=1")
         page.locator(".pr-session-heading").get_by_role("link").filter(has_text="Simulation").click()
-        expect(page.get_by_role("link", name="Clear channel filter")).to_be_visible()
+        expect(page.get_by_role("link", name="Clear credit filter")).to_be_visible()
         expect(shelf.get_by_role("link", name="Simulation")).to_have_count(1)
 
 

@@ -1,4 +1,4 @@
-import { ChannelLink } from './ChannelLink';
+import { CreditLink } from './CreditLink';
 import { useYouTubeHost } from './youtubeHost';
 import { ListDestination } from './ListDestination';
 import { LoopStar } from './LoopStar';
@@ -251,7 +251,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
           </form>
           {allTags.length > 0 && (
             <div className="pr-tagrow" role="group" aria-label="Filter by tag" data-testid="tag-filters">
-              {[...tags.filter((t) => !allTags.includes(t)), ...allTags].map((t) => (
+              {[...tags.filter((t) => !allTags.includes(t)), ...allTags].sort().map((t) => (
                 <button type="button" key={t} className={`pr-tag${tags.includes(t) ? ' on' : ''}`} aria-pressed={tags.includes(t)} onClick={() => toggleTag(t)}>#{t}</button>))}
             </div>
           )}
@@ -305,7 +305,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                   <ShareButton videoId={e.videoId} passage={{ id: e.loopId, name: e.name }} /></div>
                     {creditsOf(e).length > 0 && (
                       <span className="pr-lrow-who" data-testid="lib-credits">{creditsOf(e).map((c, i) => (
-                        <span key={c.label} className="pr-credit">{i > 0 && <span aria-hidden="true"> · </span>}<span className="pr-credit-l">{c.label}:</span> <b>{c.label === 'Performer' ? c.value : <ChannelLink channel={e.channel} />}</b></span>))}</span>
+                        <span key={c.label} className="pr-credit">{i > 0 && <span aria-hidden="true"> · </span>}<span className="pr-credit-l">{c.label}:</span> <b><CreditLink name={c.value} /></b></span>))}</span>
                     )}
                   {e.tags.length > 0 && (
                     <div className="pr-tagrow pr-lrow-tags">{e.tags.map((t) => (

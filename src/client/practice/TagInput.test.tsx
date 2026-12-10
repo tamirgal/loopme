@@ -54,7 +54,7 @@ describe('TagInput', () => {
     fireEvent.keyDown(input(), { key: 'Enter' });
     type('ALT picking'); fireEvent.keyDown(input(), { key: 'Enter' });
     type('a, b'); // a comma commits immediately
-    expect(chips()).toEqual(['#alt picking', '#a', '#b']);
+    expect(chips()).toEqual(['#a', '#alt picking', '#b']);
     expect(spy).toHaveBeenCalledTimes(2);
   });
   it('already applied tags are not suggested again; a chip × removes only that tag', () => {

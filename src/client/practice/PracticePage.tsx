@@ -1,4 +1,4 @@
-import { ChannelLink, shelfUrl } from './ChannelLink';
+import { VideoCredits, shelfUrl } from './CreditLink';
 import { LoopStar } from './LoopStar';
 import { OpenVideoForm } from './OpenVideoForm';
 import { practiceNav as nav } from './videoNavigation';
@@ -18,7 +18,7 @@ import {
   clampView, fmtTime, fullView, isPoint, currentItemId, saveIntent, rangeComplete, recallOrder, routeKey, watchUrl,
   type PracticeVideo, type PracticeLoop, type ShelfItem, type View,
 } from '../../shared/practice';
-import { artistSuggestions, libraryUrl, unionTags, type LibraryEntry, type TagCount } from '../../shared/practiceLibrary';
+import { artistSuggestions, libraryUrl, sameName, unionTags, type LibraryEntry, type TagCount } from '../../shared/practiceLibrary';
 import { practiceApi } from './api';
 import { Library, libraryLinkFor, libraryStats } from './Library';
 import { TagInput } from './TagInput';
@@ -54,20 +54,20 @@ function Landing({ navigate, params }: { navigate: (p: string) => void; params: 
   const [shelfError, setShelfError] = useState('');
   const [lib, setLib] = useState<LibraryEntry[] | null>(null);
   const [libQ, setLibQ] = useState('');
-  const channel = params.get('channel')?.trim() ?? '';
+  const credit = (params.get('credit') ?? params.get('channel') ?? '').trim();
   const search = params.get('search') ?? '';
   const shelfHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (channel) shelfHeading.current?.focus(); }, [channel]);
+  useEffect(() => { if (credit) shelfHeading.current?.focus(); }, [credit]);
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const filtering = !!channel || terms.length > 0;
+  const filtering = !!credit || terms.length > 0;
   const visibleVideos = (shelf ?? []).filter(video => {
-    if (channel && video.channel.trim().toLowerCase() !== channel.toLowerCase()) return false;
-    const text = [video.title, video.channel, video.videoId].join(' ').toLowerCase();
+    if (credit && !sameName(video.channel, credit) && !sameName(video.artist ?? '', credit)) return false;
+    const text = [video.title, video.artist, video.channel, video.videoId].join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   });
   function updateSearch(value: string) {
     const oldURL = location.href;
-    history.replaceState(history.state, '', shelfUrl(channel, value));
+    history.replaceState(history.state, '', shelfUrl(credit, value));
     window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
   }
   const [allRecent, setAllRecent] = useState(false);
@@ -103,11 +103,11 @@ function Landing({ navigate, params }: { navigate: (p: string) => void; params: 
         {(!!shelf?.length || filtering) && <>
           <label className="pr-field pr-shelf-search">
             <SearchIcon />
-            <input type="search" placeholder="Search videos by title or channel" aria-label="Search saved videos"
+            <input type="search" placeholder="Search by title, performer or channel" aria-label="Search saved videos"
               value={search} onChange={event => updateSearch(event.target.value)} />
           </label>
-          {channel && <div className="pr-shelf-channel"><span>Channel · <b>{channel}</b></span>
-            <a href={shelfUrl('', search)} aria-label="Clear channel filter">Clear</a></div>}
+          {credit && <div className="pr-shelf-channel"><span>Performer or channel · <b>{credit}</b></span>
+            <a href={shelfUrl('', search)} aria-label="Clear credit filter">Clear</a></div>}
         </>}
         {filtering && shelf && !shelfError && <p className="pr-fine" role="status">{visibleVideos.length
           ? `${visibleVideos.length} video${visibleVideos.length === 1 ? '' : 's'}` : 'No saved videos match.'}</p>}
@@ -124,7 +124,7 @@ function Landing({ navigate, params }: { navigate: (p: string) => void; params: 
                 }} />
                 <span className="pr-card-body">
                   <a href={nav(s.videoId)} className="pr-card-title pr-resume-link" aria-label={`Resume ${s.title}`}>{s.title}</a>
-                  {s.channel && <span className="pr-card-sub"><ChannelLink channel={s.channel} /></span>}
+                  {(s.artist || s.channel) && <span className="pr-card-sub"><VideoCredits {...s} /></span>}
                   <span className="pr-card-resume">{s.speed}× · {countsLabel(s.loopCount, s.pointCount)}</span>
                   {s.lastLoopName && <span className="pr-card-loop">{s.lastKind === 'point' ? '⚑ Last bookmark' : '↻ Last loop'}: <b>{s.lastLoopName}</b></span>}
                   {s.noteSnippet && <span className="pr-card-note">“{s.noteSnippet}”</span>}
@@ -223,7 +223,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   // CONFIRMED tag write (`tagsEpoch`) — never on a timer.
   const refreshVocab = useMemo(() => (embedded || snapshot ? () => undefined : latestOnly(() => practiceApi.tags(), setVocab)), [embedded, snapshot]);
   useEffect(() => { refreshVocab(); }, [refreshVocab, s.editingId, s.video?.videoId, s.tagsEpoch]);
-  const videoTags = s.video?.tags ?? [];
+  const videoTags = (s.video?.tags ?? []).slice().sort();
   // ?edit=<loopId> (from the Loop library): open that item's editor once the record has loaded.
   const editWanted = q.get('edit');
   const [showPassages, setShowPassages] = useState(true);
@@ -306,7 +306,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   );
 
   const artist = s.video?.artist ?? '';
-  const credits = <>{artist && artist !== channel && <>{artist}{channel && ' · '}</>}{channel && <ChannelLink channel={channel} />}</>;
+  const credits = <VideoCredits artist={artist} channel={channel} />;
   // The item to hand back: what the working range says, else the one the library sent us to edit (the range may not have been persisted yet).
   const libItem = currentId ?? (editWanted && s.loops.some((l) => l.id === editWanted) ? editWanted : null);
   const libHref = libraryLinkFor({ videoId, loopId: libItem }, true);
@@ -550,6 +550,7 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
 }) {
   const [name, setName] = useState(loop.name);
   const li = useRef<HTMLLIElement>(null);
+  const displayedTags = unionTags(videoTags, loop.tags);
   const point = isPoint(loop);
   const playbackLabel = `${playing ? 'Pause' : 'Play'} ${point ? 'bookmark' : 'loop'} “${loop.name}”`;
   useEffect(() => { setName(loop.name); }, [loop.name]);
@@ -603,8 +604,8 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
         {editing ? 'Done' : 'Edit'}</button>}
       </div>
       {readOnly && loop.notes && <p className="pr-fine">{loop.notes}</p>}
-      {!editing && unionTags(videoTags, loop.tags).length > 0 && (
-        <p className="pr-tagrow pr-loop-tags" data-has-own={!!loop.tags?.length} aria-label="Tags">{unionTags(videoTags, loop.tags).map((t) => (
+      {!editing && displayedTags.length > 0 && (
+        <p className="pr-tagrow pr-loop-tags" data-has-own={!!loop.tags?.length} aria-label="Tags">{displayedTags.map((t) => (
           readOnly ? <span className={loop.tags?.includes(t) ? "pr-tag" : "pr-tag inh"} key={t}>#{t}</span> : <a key={t} className={`pr-tag${videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? ' inh' : ''}`} href={libraryUrl({ tags: [t] })} onClick={(e) => { e.preventDefault(); onTag(t); }} title={videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? 'From the video — show everything tagged this in the Loop library' : 'Show everything tagged this in the Loop library'} data-testid="loop-tag-link">#{t}</a>))}</p>
       )}
       {editing && (
@@ -642,7 +643,7 @@ function ArtistField({ artist, hints, onCommit }: { artist: string; hints: strin
   const id = useRef(`pr-artists-${Math.random().toString(36).slice(2, 8)}`).current;
   return (
     <label className="pr-timefield wide"><span className="pr-tf-label">Artist (whole video — not the uploader)</span>
-      <input type="text" list={id} aria-label="Artist" data-testid="artist-input" value={v} maxLength={120} placeholder="e.g. John Nathan Cordy" onChange={(e) => setV(e.target.value)} onBlur={commit}
+      <input type="text" list={id} aria-label="Artist" data-testid="artist-input" value={v} maxLength={120} placeholder="e.g. Barry Harris" onChange={(e) => setV(e.target.value)} onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setV(artist); e.currentTarget.blur(); } }} />
       <datalist id={id}>{hints.map((h) => <option key={h} value={h} />)}</datalist>
     </label>

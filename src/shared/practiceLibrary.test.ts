@@ -165,7 +165,7 @@ describe('video-level tags', () => {
   const lib = buildLibrary(V);
   it('every item inherits the video tags (dynamic union, deduped, case-folded); own tags stay separate', () => {
     const a1 = lib.find((e) => e.loopId === 'a1')!, a2 = lib.find((e) => e.loopId === 'a2')!;
-    expect(a1.tags).toEqual(['cordy', 'slow', 'bends']);
+    expect(a1.tags).toEqual(['bends', 'cordy', 'slow']);
     expect(a1.ownTags).toEqual(['slow', 'bends']);
     expect(a1.videoTags).toEqual(['cordy', 'slow']);
     expect(a2.tags).toEqual(['cordy', 'slow']);
@@ -173,7 +173,7 @@ describe('video-level tags', () => {
   });
   it('removing a video tag keeps a same-name tag the item was given itself', () => {
     const after = buildLibrary([{ ...V[0], tags: ['cordy'] }]);
-    expect(after.find((e) => e.loopId === 'a1')!.tags).toEqual(['cordy', 'slow', 'bends']);   // "slow" survives, it is the item's own
+    expect(after.find((e) => e.loopId === 'a1')!.tags).toEqual(['bends', 'cordy', 'slow']);   // "slow" survives, it is the item's own
     expect(after.find((e) => e.loopId === 'a2')!.tags).toEqual(['cordy']);                     // inherited-only "slow" is gone
   });
   it('search and tag filters see inherited tags; stats/topTags count the union', () => {
@@ -193,6 +193,6 @@ describe('video-level tags', () => {
     expect(suggestTags(vocab, '', [], 8)).toHaveLength(8);
     expect(suggestTags(vocab, 'Common  1', ['common 10'], 3)).toEqual(['common 1', 'common 11', 'common 12']);
     expect(suggestTags([{ tag: 'a slow', count: 9 }, { tag: 'slow', count: 1 }], 'slow')).toEqual(['slow', 'a slow']);   // prefix first
-    expect(unionTags(['A'], ['a', 'b'])).toEqual(['a', 'b']);
+    expect(unionTags(['b'], ['A', 'b'])).toEqual(['a', 'b']);
   });
 });

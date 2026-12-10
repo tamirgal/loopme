@@ -43,6 +43,21 @@ const mount = async () => {
 const rowsText = () => screen.getAllByTestId('lib-row').map((r) => r.querySelector('.pr-lrow-name')!.textContent!.replace(/\s+/g, ' ').trim());
 const search = (v: string) => fireEvent.change(screen.getByTestId('lib-search'), { target: { value: v } });
 
+it('opens starred loops in one click and keeps the search when switching back to All', async () => {
+  vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, starred: i === 0 })));
+  await mount();
+  search('slow');
+  const starred = screen.getByRole('button', { name: 'Starred', exact: true });
+  fireEvent.click(starred);
+  expect(starred.getAttribute('aria-pressed')).toBe('true');
+  expect(rowsText()).toHaveLength(1);
+  expect(rowsText()[0]).toContain('Bend lick');
+  expect(location.hash).toContain('kind=starred');
+  fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }));
+  expect(rowsText()).toHaveLength(2);
+  expect(location.hash).toContain('q=slow');
+});
+
 describe('Loop library — playback state is reported, not assumed', () => {
   const badge = () => document.querySelector('.pr-lrow.active .pr-badge')!.textContent;
   it('a silent (reload) selection is highlighted but says Paused, never Now playing', async () => {

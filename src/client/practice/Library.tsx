@@ -228,10 +228,12 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                   else if (e.key === 'Enter') { e.preventDefault(); if (results[0]) play(results[0]); }
                   else if (e.key === 'Escape') { e.preventDefault(); if (q) setQ(''); else e.currentTarget.blur(); }
                 }} />
-              <label className="pr-sr" htmlFor="pr-lib-kind">Show</label>
-              <select id="pr-lib-kind" value={kind} onChange={(e) => setKind(e.target.value as LibraryQuery['kind'])} data-testid="lib-kind">
-                <option value="all">All</option><option value="loop">Loops</option><option value="point">Bookmarks</option><option value="starred">Starred loops</option>
-              </select>
+            </div>
+            <div className="pr-library-kinds" role="group" aria-label="Show saved passages">
+              {([['all', 'All'], ['loop', 'Loops'], ['point', 'Bookmarks'], ['starred', 'Starred']] as const).map(([value, label]) =>
+                <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>
+                  {value === 'starred' && <span aria-hidden="true">★ </span>}{label}
+                </button>)}
             </div>
           </form>
           {allTags.length > 0 && (
@@ -264,7 +266,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
         <div className="pr-lib-results" ref={scroller} data-testid="lib-scroller">
           {entries !== null && total === 0 && !error && <p className="pr-fine" data-testid="lib-empty">No loops or bookmarks saved yet. Save one in a video’s player (<kbd>M</kbd>) and it shows up here.</p>}
           {entries !== null && total > 0 && results.length === 0 && (
-            <p className="pr-fine" data-testid="lib-nomatch">Nothing matches{q.trim() ? ` “${q.trim()}”` : ''}. <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
+            <p className="pr-fine" data-testid="lib-nomatch">{kind === 'starred' && !q.trim() && !tags.length ? 'No starred loops yet. Select the star beside a loop to add it here.' : `Nothing matches${q.trim() ? ` “${q.trim()}”` : ''}.`} <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
           )}
           <ol className="pr-lib-list" ref={listRef} aria-label={`Results, ${results.length}`} onKeyDown={onListKey} data-testid="lib-list">
             {results.map((e) => {

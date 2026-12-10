@@ -1,3 +1,7 @@
+import { LoopStar } from './LoopStar';
+import { OpenVideoForm } from './OpenVideoForm';
+import { practiceNav as nav } from './videoNavigation';
+export { practiceNav } from './videoNavigation';
 import { CompactVideoButton, useCompactVideo } from './CompactVideo';
 import { PracticeActionIcon } from './PracticeActionIcon';
 import { ListDestination } from './ListDestination';
@@ -10,7 +14,7 @@ import { namespace, routeSearch } from '../../shared/deployment';
 import './practice.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  canonicalVideoId, clampView, fmtTime, fullView, isPoint, currentItemId, saveIntent, rangeComplete, recallOrder, routeKey, startFromLink, watchUrl,
+  clampView, fmtTime, fullView, isPoint, currentItemId, saveIntent, rangeComplete, recallOrder, routeKey, watchUrl,
   type PracticeVideo, type PracticeLoop, type ShelfItem, type View,
 } from '../../shared/practice';
 import { artistSuggestions, libraryUrl, unionTags, type LibraryEntry, type TagCount } from '../../shared/practiceLibrary';
@@ -34,16 +38,6 @@ export function PracticePage({ videoId, navigate, route }: { route?: string; vid
 }
 export const LIBRARY_ID = 'library';
 
-const nav = (id: string, t?: number | null, edit?: string | null) => {
-  const q = new URLSearchParams();
-  if (t != null) q.set('t', String(t / 1000));
-  if (edit) q.set('edit', edit);
-  for (const k of ['sim', 'dur', 'fail']) { const v = new URLSearchParams(routeSearch()).get(k); if (v) q.set(k, v); }
-  const qs = q.toString();
-  return `#/video/${id}${qs ? `?${qs}` : ''}`;
-};
-export { nav as practiceNav };
-
 /** "2 loops · 1 bookmark" — zero parts are left out; "no loops yet" when both are zero. */
 export function countsLabel(loops: number, points: number): string {
   const parts = [loops ? `${loops} loop${loops === 1 ? '' : 's'}` : '', points ? `${points} bookmark${points === 1 ? '' : 's'}` : ''].filter(Boolean);
@@ -52,12 +46,9 @@ export function countsLabel(loops: number, points: number): string {
 
 // ====================================================================== landing
 
-const LinkIcon = () => (<svg className="pr-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>);
 const SearchIcon = () => (<svg className="pr-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M15.5 15.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>);
 
 function Landing({ navigate }: { navigate: (p: string) => void }) {
-  const [link, setLink] = useState('');
-  const [error, setError] = useState('');
   const [shelf, setShelf] = useState<ShelfItem[] | null>(null);
   const [shelfError, setShelfError] = useState('');
   const [lib, setLib] = useState<LibraryEntry[] | null>(null);
@@ -74,13 +65,6 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
 
   useEffect(() => { window.addEventListener('loopme-drive-applied',refreshLibrary); return () => window.removeEventListener('loopme-drive-applied',refreshLibrary); }, []);
 
-  const go = (e: React.FormEvent) => {
-    e.preventDefault();
-    const id = canonicalVideoId(link);
-    if (!id) { setError('That does not look like a YouTube link. Paste a watch, youtu.be, shorts or embed URL.'); return; }
-    navigate(nav(id, startFromLink(link)));
-  };
-
   const themeAttrs = useThemeAttrs();
   return (
     <main className="pr pr-landing pr-home" {...themeAttrs}>
@@ -93,18 +77,7 @@ function Landing({ navigate }: { navigate: (p: string) => void }) {
             <a href="https://github.com/tamirgal/loopme" target="_blank" rel="noreferrer">Open source on GitHub ↗</a>
           </nav>
         </div>
-      <form className="pr-open" onSubmit={go} data-testid="open-form">
-        <label htmlFor="pr-link" className="pr-open-label">Open a YouTube video</label>
-        <div className="pr-open-row">
-          <span className="pr-field">
-            <LinkIcon />
-            <input id="pr-link" type="text" inputMode="url" autoComplete="off" placeholder="Paste a YouTube URL"
-              value={link} onChange={(e) => { setLink(e.target.value); setError(''); }} aria-invalid={!!error} aria-describedby={error ? 'pr-link-err' : undefined} />
-          </span>
-          <button type="submit" className="pr-primary">Start practicing</button>
-        </div>
-        {error && <p id="pr-link-err" className="pr-error" role="alert">{error}</p>}
-      </form>
+      <OpenVideoForm navigate={navigate} />
 
       </section>
       <div className="pr-home-workspace">
@@ -543,7 +516,7 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
   share: React.ReactNode; readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
   playing: boolean; playbackDisabled: boolean; onPlaybackClick: () => void;
   artist: string; onArtist: (a: string) => void; onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[]; artistHints: string[];
-  onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[] }, immediate?: boolean) => void; onFlush: () => void;
+  onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[]; starred?: boolean }, immediate?: boolean) => void; onFlush: () => void;
   onTime: (which: 'start' | 'end', text: string) => string | null; onToggleEdit: () => void; onDelete: () => void;
 }) {
   const [name, setName] = useState(loop.name);
@@ -594,6 +567,7 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
         </span>
       </button>
       </div>
+      {!point && !readOnly && <LoopStar name={loop.name} starred={!!loop.starred} toggle={() => onEdit({ starred: !loop.starred }, true)} />}
       {share}
       {!readOnly && <button className="pr-loop-edit" onClick={onToggleEdit} aria-expanded={editing} data-testid="loop-edit-toggle"
         aria-label={`${editing ? 'Close editor for' : 'Edit'} ${loop.name}`} title={editing ? 'Close the editor' : 'Edit name, times and note'}>

@@ -440,7 +440,7 @@ export class GoogleDrive implements Transport {
         await this.request(ROOT + '/changes/startPageToken')
       ).json();
       if (!startPageToken) throw new Error('Google Drive did not return a changes cursor.');
-      const files = (await Promise.all([this.entries('edits'), this.entries('list-edits'), this.entries('activity-edits'), this.entries('speed-edits')])).flat();
+      const files = (await Promise.all([this.entries('edits'), this.entries('list-edits'), this.entries('activity-edits'), this.entries('speed-edits'), this.entries('star-edits')])).flat();
       this.cache = new Map(files.map((f) => [f.id, f]));
       this.cursor = startPageToken;
     }
@@ -467,7 +467,7 @@ export class GoogleDrive implements Transport {
         const f: Entry | undefined = change.file;
         if (!f || change.removed || f.appProperties?.loopme !== marker || !f.ownedByMe)
           cache.delete(change.fileId);
-        else if (f.appProperties.kind === 'edits' || f.appProperties.kind === 'list-edits' || f.appProperties.kind === 'activity-edits' || f.appProperties.kind === 'speed-edits')
+        else if (f.appProperties.kind === 'edits' || f.appProperties.kind === 'list-edits' || f.appProperties.kind === 'activity-edits' || f.appProperties.kind === 'speed-edits' || f.appProperties.kind === 'star-edits')
           cache.set(change.fileId, f);
         else if (f.appProperties.kind === 'folder' && f.trashed)
           throw new Error('Restore the LoopMe folder from Drive trash.');

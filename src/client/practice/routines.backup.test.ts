@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Blob as StreamBlob } from 'node:buffer';
 
 afterEach(() => vi.unstubAllGlobals());
-import { changeList, exportBackup, importBackup, readLists } from './api';
+import { changeList, exportBackup, importBackup, practiceApi, readLists } from './api';
 
 it('restores list backups atomically and preserves lists when importing version 1', async () => {
   await changeList(
@@ -19,7 +19,12 @@ it('restores list backups atomically and preserves lists when importing version 
     },
     'Daily study',
   );
+  const videoId = 'aaaaaaaaaaa';
+  await practiceApi.open(videoId);
+  const loop = await practiceApi.addLoop(videoId, { name: 'Verse', startMs: 100, endMs: 900 });
+  await practiceApi.patchLoop(videoId, loop.id, { starred: true });
   const backup = await exportBackup();
+  await practiceApi.patchLoop(videoId, loop.id, { starred: false });
   expect(backup.version).toBe(2);
   await changeList('routine', (list) => {
     list.name = 'Today';
@@ -28,6 +33,7 @@ it('restores list backups atomically and preserves lists when importing version 
   expect((await readLists())[0].name).toBe('Today');
   await importBackup(backup, () => true);
   expect(await readLists()).toEqual(backup.lists);
+  expect((await practiceApi.video(videoId)).loops[0].starred).toBe(true);
   await importBackup({ format: 'LoopMe', version: 1, videos: [], items: [] }, () => true);
   expect(await readLists()).toEqual(backup.lists);
   const invalid = structuredClone(backup);

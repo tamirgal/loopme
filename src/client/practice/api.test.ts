@@ -15,6 +15,7 @@ it('restores exact items and search, reviews conflicts, and rejects invalid inpu
   await api.addLoop(id,{ name:'Cue', startMs:23001, endMs:null });
   await Promise.all([
     api.patchLoop(id,loop.id,{tags:['accent']}),
+    api.patchLoop(id,loop.id,{starred:true}),
     api.patchState(id,{title:'Study', channel:'Workshop', artist:'Example Trio', tags:['rhythm'],tagsRev:2}),
     api.patchState(id,{positionMs:34123,range:{startMs:12345,endMs:17891,enabled:true}}),
     api.patchState(id,{tags:['old'],tagsRev:1}),
@@ -26,6 +27,7 @@ it('restores exact items and search, reviews conflicts, and rejects invalid inpu
   const search = async () => searchLibrary(await api.library(),{...EMPTY_QUERY,q:'trio workshop study verse soft accent rhythm'});
   const before = await search();
   expect(before).toHaveLength(1);
+  expect(searchLibrary(await api.library(), {...EMPTY_QUERY,kind:'starred'})).toEqual(before);
   const backup = await exportBackup();
   await api.forget(id);
   expect((await exportBackup()).items).toEqual([]);

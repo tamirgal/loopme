@@ -17,7 +17,7 @@ function videoPayload({ loops, ...video }: PracticeVideo, selected: string[]): B
   return { format: 'LoopMe', version: 1, videos: [{ ...video, lastLoopId: first?.id ?? null,
     lastPositionMs: first?.startMs ?? 0, range: { startMs: first?.startMs ?? null,
       endMs: first?.endMs ?? null, enabled: first?.endMs != null } }],
-    items: included.map(loop => ({ ...loop, videoId: video.videoId })) };
+    items: included.map(({ starred: _, ...loop }) => ({ ...loop, videoId: video.videoId })) };
 }
 
 type Props = { videoId: string; compact?: boolean; actionLabel?: string; video?: PracticeVideo; passage?: { id: string; name: string } };

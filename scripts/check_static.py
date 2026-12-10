@@ -51,6 +51,37 @@ def enable_youtube(page):
     page.get_by_role("button", name="Agree and continue", exact=True).click()
 
 
+def check_pasted_video(browser, base):
+    with browser.new_context(viewport={"width": 390, "height": 844}) as context:
+        page = context.new_page()
+        page.goto(base + "#/demo?sim=1")
+        paste = """(element, text) => {
+            const data = new DataTransfer();
+            data.setData('text/plain', text);
+            return element.dispatchEvent(new ClipboardEvent('paste',
+                {clipboardData: data, bubbles: true, cancelable: true}));
+        }"""
+        body = page.locator("body")
+        link = "https://youtu.be/aaaaaaaaaaa?t=0"
+        assert body.evaluate(paste, "ordinary text")
+        assert not body.evaluate(paste, link)
+        enable_youtube(page)
+        expect(page.get_by_test_id("play")).to_be_visible()
+        assert page.url.endswith("#/video/aaaaaaaaaaa?t=0&sim=1")
+        page.goto(base + "#/lists?sim=1")
+        page.get_by_role("button", name="New video").click()
+        dialog = page.get_by_role("dialog", name="New video")
+        field = dialog.get_by_role("textbox")
+        expect(field).to_be_focused()
+        assert field.evaluate(paste, link)
+        field.fill("https://www.youtube.com/shorts/bbbbbbbbbbb?t=12")
+        field.press("Enter")
+        expect(page.get_by_test_id("play")).to_be_visible()
+        assert page.url.endswith("#/video/bbbbbbbbbbb?t=12&sim=1")
+        page.get_by_role("link", name="Home", exact=True).click()
+        expect(page.get_by_test_id("shelf").locator("li")).to_have_count(2)
+
+
 def check_player_privacy(browser, base):
     with browser.new_context() as context:
         # Capture the host supplied to the real adapter entry points without contacting YouTube.
@@ -171,7 +202,11 @@ def check(browser, base, directory):
     expect(page.get_by_test_id("status")).to_contain_text("Saved loop")
     rows = page.get_by_test_id("loop-row")
     expect(rows).to_have_count(1)
+    star = rows.get_by_role("button", name="Star loop", exact=False)
+    star.click()
+    expect(star).to_have_attribute("aria-pressed", "true")
     page.reload()
+    expect(star).to_have_attribute("aria-pressed", "true")
     expect(rows).to_have_count(1)
     expect(page.get_by_test_id("loop-toggle")).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Add to list", exact=True).click()
@@ -514,6 +549,7 @@ if __name__ == "__main__":
             thread.start()
             browser = playwright.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
+                check_pasted_video(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_player_privacy(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check(browser,f"http://127.0.0.1:{server.server_port}/example-repo/",directory)
                 print("Passed nested static routes, assets, desktop and phone, timestamps, backups and storage isolation.")

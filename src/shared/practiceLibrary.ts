@@ -13,6 +13,7 @@ export interface LibraryEntry {
   channel: string;
   artist: string;
   loopId: string;
+  starred?: boolean;
   name: string;
   notes: string;
   /** Effective tags: the de-duplicated union of `videoTags` (inherited) and `ownTags` (assigned to this item). */
@@ -101,13 +102,13 @@ export function entryOf(v: PracticeVideo, l: PracticeLoop): LibraryEntry {
   return {
     key: `${v.videoId}:${l.id}`, videoId: v.videoId,
     videoTitle: v.title || v.videoId, channel: v.channel || '', artist: (v.artist ?? '').trim(),
-    loopId: l.id, name: l.name, notes: l.notes ?? '',
+    loopId: l.id, starred: !!l.starred, name: l.name, notes: l.notes ?? '',
     tags: unionTags(v.tags, l.tags), videoTags: normalizeTags(v.tags), ownTags: normalizeTags(l.tags),
     startMs: l.startMs, endMs: isPoint(l) ? null : (l.endMs as number), kind: isPoint(l) ? 'point' : 'loop',
   };
 }
 
-export interface LibraryQuery { q: string; tags: string[]; kind: 'all' | 'loop' | 'point'; }
+export interface LibraryQuery { q: string; tags: string[]; kind: 'all' | 'loop' | 'point' | 'starred'; }
 export const EMPTY_QUERY: LibraryQuery = { q: '', tags: [], kind: 'all' };
 export const hasFilters = (f: LibraryQuery) => f.q.trim() !== '' || f.tags.length > 0 || f.kind !== 'all';
 
@@ -125,7 +126,9 @@ export function searchLibrary(entries: LibraryEntry[], f: LibraryQuery): Library
   const terms = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const tags = normalizeTags(f.tags);
   return entries.filter((e) => {
-    if (f.kind !== 'all' && e.kind !== f.kind) return false;
+    if (f.kind === 'starred') {
+      if (!e.starred || e.kind !== 'loop') return false;
+    } else if (f.kind !== 'all' && e.kind !== f.kind) return false;
     if (tags.some((t) => !e.tags.includes(t))) return false;
     if (!terms.length) return true;
     const h = haystack(e);
@@ -216,7 +219,7 @@ export function parseLibraryUrl(search: string): LibraryLocation {
   const p = new URLSearchParams(search);
   const kind = p.get('kind');
   return {
-    q: p.get('q') ?? '', tags: normalizeTags(p.getAll('tag')), kind: kind === 'loop' || kind === 'point' ? kind : 'all',
+    q: p.get('q') ?? '', tags: normalizeTags(p.getAll('tag')), kind: kind === 'loop' || kind === 'point' || kind === 'starred' ? kind : 'all',
     videoId: p.get('v') || null, loopId: p.get('i') || null,
   };
 }

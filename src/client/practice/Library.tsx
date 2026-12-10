@@ -1,5 +1,6 @@
 import { useYouTubeHost } from './youtubeHost';
 import { ListDestination } from './ListDestination';
+import { LoopStar } from './LoopStar';
 import { PracticeNav } from './PracticeNav';
 import { ShareButton } from './ShareVideo';
 import { namespace, routeSearch } from '../../shared/deployment';
@@ -228,7 +229,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                 }} />
               <label className="pr-sr" htmlFor="pr-lib-kind">Show</label>
               <select id="pr-lib-kind" value={kind} onChange={(e) => setKind(e.target.value as LibraryQuery['kind'])} data-testid="lib-kind">
-                <option value="all">All</option><option value="loop">Loops</option><option value="point">Bookmarks</option>
+                <option value="all">All</option><option value="loop">Loops</option><option value="point">Bookmarks</option><option value="starred">Starred loops</option>
               </select>
             </div>
           </form>
@@ -284,6 +285,10 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                     </span>
                     {note && <span className="pr-lrow-note">{note}</span>}
                   </button>
+                  {e.kind === 'loop' && <LoopStar name={e.name} starred={!!e.starred} toggle={() => {
+                    void practiceApi.patchLoop(e.videoId, e.loopId, { starred: !e.starred })
+                      .then(() => load()).catch((err: Error) => setError(err.message));
+                  }} />}
                   {active && e.kind === 'loop' && <ListDestination label="Add to list" items={[{ key: e.key, name: e.name }]} />}
                   <ShareButton videoId={e.videoId} passage={{ id: e.loopId, name: e.name }} /></div>
                   {e.tags.length > 0 && (

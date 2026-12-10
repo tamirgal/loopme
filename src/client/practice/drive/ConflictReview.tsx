@@ -7,6 +7,7 @@ import type { Decision } from './engine';
 import { ruleLabel } from '../routines';
 import { routineItemSchema } from '../routineSchema';
 function describe(value: Value, field?: string) {
+  if (field === 'starred') return value ? 'Starred' : 'Unstarred';
   if (field === 'loopSpeed' || field === 'listSpeed') return value === false ? (field === 'loopSpeed' ? 'Use list speed' : '1×') : Number(value) / 100 + '×';
   if (typeof value === 'string') {
     if (field === 'listRule') return ruleLabel(JSON.parse(value));
@@ -29,6 +30,7 @@ const groupNames: Record<string, string> = {
   listRule: 'List defaults',
   listSpeed: 'List speed',
   loopSpeed: 'Loop speed',
+  starred: 'Stars',
   listItems: 'Passage order',
   listEntry: 'List entries',
   notes: 'Notes',

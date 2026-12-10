@@ -1,6 +1,6 @@
 import type { PracticeLoop } from '../../shared/practice';
 
-export type LoopPatch = Partial<Pick<PracticeLoop, 'name' | 'notes' | 'startMs' | 'endMs' | 'tags'>>;
+export type LoopPatch = Partial<Pick<PracticeLoop, 'name' | 'notes' | 'startMs' | 'endMs' | 'tags' | 'starred'>>;
 
 export interface LoopApi {
   add(body: { startMs: number; endMs?: number | null; name?: string; notes?: string }): Promise<PracticeLoop>;
@@ -113,5 +113,5 @@ export class LoopSync {
  * (name, note, start, end) stays as typed — the queued patch brings the database up to match.
  */
 export function reconcileCreated(saved: PracticeLoop, local: PracticeLoop): PracticeLoop {
-  return { ...saved, name: local.name, notes: local.notes, startMs: local.startMs, endMs: local.endMs, ...(local.tags ? { tags: local.tags } : {}) };
+  return { ...saved, starred: local.starred ?? saved.starred, name: local.name, notes: local.notes, startMs: local.startMs, endMs: local.endMs, ...(local.tags ? { tags: local.tags } : {}) };
 }

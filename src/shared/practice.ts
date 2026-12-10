@@ -11,6 +11,7 @@ export interface ChapterRange extends Chapter { endMs: number; }
  * numeric `endMs`, so they read as loops unchanged.)
  */
 export interface PracticeLoop {
+  starred?: boolean;
   id: string;
   name: string;
   notes: string;

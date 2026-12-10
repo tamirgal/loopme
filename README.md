@@ -6,7 +6,7 @@ Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save t
 
 ## Make your first loop
 
-1. Paste a YouTube link, choose **Start practicing**, and play the video.
+1. Paste a YouTube link anywhere outside a text field to open the video. You can also choose **New video** in the navigation, paste the link, and select **Start practicing**.
 2. Choose **Set A** where the phrase starts and **Set B** where it ends. On a keyboard, press <kbd>[</kbd> and <kbd>]</kbd>. The phrase repeats while you play along. Adjust the speed or type either time to fine-tune the cut.
 3. Choose **Save loop** or press <kbd>M</kbd>. Use **Edit** to name it something you’ll remember, like “Chorus turnaround.”
 
@@ -18,6 +18,7 @@ Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save t
 
 - **Find a phrase.** Search the **Loop library** by passage name, song, artist, channel, note, or tag. Play a result, then choose **Next** to move through the matches.
 - **Build up speed.** Open **Metronome** to set the tempo and accents. Its trainer can raise the tempo gradually as you play.
+- **Star a loop.** Select the star beside a saved loop in the player or library. Choose **Starred loops** in the library filter to practice your favorites. Stars follow your library through backups and Drive sync and stay private when you share a link.
 - **Keep a single moment.** With A and B clear, press <kbd>M</kbd> to bookmark the playhead. When you open a timestamped YouTube link, **Save linked instant** keeps the original timestamp even after playback moves on.
 
 <img src="docs/images/loop-library.png" width="449" alt="Searching the Loop library for pentatonic finds two loops and a bookmark, with timing, notes, and tags for each result.">

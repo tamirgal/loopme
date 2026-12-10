@@ -439,6 +439,7 @@ describe('independent clients with shared mock Google Drive', () => {
       });
     const { loops: _, ...v } = newPracticeVideo(videoId, date);
     await db.put('videos', v);
+    await db.put('items', { videoId, id: 'cue', startMs: 100, endMs: null, name: 'Cue', notes: '', createdAt: date, updatedAt: date });
     db.close();
     const store = driveStore(name);
     const migrated = await store.update((s, l) => ({
@@ -446,6 +447,7 @@ describe('independent clients with shared mock Google Drive', () => {
       result: l.videos[0],
     }));
     expect(migrated).toEqual(v);
+    expect(await store.update((state, library) => ({state: state!, result: library.items[0]}))).toMatchObject({id: 'cue', starred: false});
   });
 });
 
@@ -508,6 +510,7 @@ describe('compacted Drive generations', () => {
     });
     await a.edit((l) => {
       l.items[0].notes = 'laptop';
+      l.items[0].starred = true;
     });
     await sync(a);
     const oldHead = await drive.load();
@@ -525,6 +528,7 @@ describe('compacted Drive generations', () => {
     expect(restored.some((i) => i.id === 'extra')).toBe(false);
     const fresh = await client(legacy);
     await sync(fresh);
+    expect((await fresh.read()).items.find(item => item.id === 'verse')?.starred).toBe(true);
     expect((await fresh.read()).items.map((i) => i.notes).sort()).toEqual(['laptop', 'offline']);
     await expect(drive.swap(oldHead.revision, oldHead.head)).rejects.toThrow('Precondition');
     const initial = drive.blobs.size;

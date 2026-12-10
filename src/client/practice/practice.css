@@ -1135,3 +1135,12 @@ dialog.pr-new-video { width: min(28rem, 90vw); box-sizing: border-box; padding: 
 
 .pr button.pr-loop-star { position: relative; flex: 0 0 40px; align-self: center; display: grid; place-items: center; padding: 0; min-height: 44px; background: transparent; border-color: transparent; color: var(--ink2); }
 .pr button.pr-loop-star[aria-pressed="true"] { color: var(--time); }
+
+.pr .pr-channel-link, .pr-shelf-channel a { color: inherit; text-decoration: underline; text-underline-offset: .18em; }
+.pr-shelf-search { margin-bottom: 8px; }
+.pr-shelf-channel { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; color: var(--ink2); font-size: 14px; }
+.pr .pr-resume-link { color: inherit; text-decoration: none; }
+.pr-resume-link::after { content: ''; position: absolute; inset: 0; }
+.pr-card .pr-channel-link { position: relative; }
+.pr-card:focus-within .pr-resume-link, .pr-resume-link:hover { text-decoration: underline; }
+.pr-lrow > .pr-lrow-who { display: block; padding: 0 12px 6px; }

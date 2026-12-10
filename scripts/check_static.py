@@ -51,6 +51,53 @@ def enable_youtube(page):
     page.get_by_role("button", name="Agree and continue", exact=True).click()
 
 
+def check_shelf_filters(browser, base):
+    channel = "Strings & Keys"
+    date = "2026-01-01T00:00:00Z"
+    videos = [
+        dict(videoId=id, title=title, channel=name, durationMs=0, lastPositionMs=0,
+             speed=1, range=dict(startMs=None, endMs=None, enabled=False), lastLoopId=None,
+             createdAt=date, updatedAt=date, lastOpenedAt=date)
+        for id, title, name in [("aaaaaaaaaaa", "Picking", channel), ("bbbbbbbbbbb", "Chords", channel),
+                                ("ccccccccccc", "Picking again", channel + " Live")]
+    ]
+    item = dict(videoId="aaaaaaaaaaa", id="verse", name="Verse", notes="", startMs=1000,
+                endMs=3500, createdAt=date, updatedAt=date)
+    backup = dict(format="LoopMe", version=1, videos=videos, items=[item])
+    with browser.new_context(viewport={"width": 390, "height": 844}) as context:
+        page = context.new_page()
+        page.goto(base + "#/")
+        enable_youtube(page)
+        page.locator('input[type=file]').set_input_files(dict(name="lessons.json",
+            mimeType="application/json", buffer=json.dumps(backup).encode()))
+        shelf = page.get_by_test_id("shelf")
+        search = page.get_by_role("searchbox", name="Search saved videos")
+        search.fill("PICK")
+        expect(shelf.locator("li:visible")).to_have_count(2)
+        shelf.get_by_role("link", name=channel, exact=True).click()
+        expect(search).to_have_value("")
+        expect(shelf.locator("li:visible")).to_have_count(2)
+        expect(shelf.get_by_role("link", name="Resume Chords")).to_be_visible()
+        page.reload()
+        expect(shelf.locator("li:visible")).to_have_count(2)
+        search.fill("unknown")
+        expect(page.get_by_text("No saved videos match.")).to_be_visible()
+        page.get_by_role("link", name="Clear channel filter").click()
+        expect(search).to_have_value("unknown")
+        page.go_back()
+        expect(page.get_by_role("link", name="Clear channel filter")).to_be_visible()
+        search.fill("")
+        shelf.get_by_role("link", name=channel, exact=True).first.click()
+        expect(shelf.locator("li:visible")).to_have_count(2)
+        page.goto(base + "#/library?sim=1")
+        page.get_by_test_id("lib-row").get_by_role("link", name=channel, exact=True).click()
+        expect(shelf.locator("li:visible")).to_have_count(2)
+        page.goto(base + "#/video/aaaaaaaaaaa?sim=1")
+        page.locator(".pr-session-heading").get_by_role("link").filter(has_text="Simulation").click()
+        expect(page.get_by_role("link", name="Clear channel filter")).to_be_visible()
+        expect(shelf.get_by_role("link", name="Simulation")).to_have_count(1)
+
+
 def check_pasted_video(browser, base):
     with browser.new_context(viewport={"width": 390, "height": 844}) as context:
         page = context.new_page()
@@ -549,6 +596,7 @@ if __name__ == "__main__":
             thread.start()
             browser = playwright.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
+                check_shelf_filters(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_pasted_video(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_player_privacy(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check(browser,f"http://127.0.0.1:{server.server_port}/example-repo/",directory)

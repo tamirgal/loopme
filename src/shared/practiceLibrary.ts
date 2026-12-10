@@ -134,7 +134,7 @@ export function searchLibrary(entries: LibraryEntry[], f: LibraryQuery): Library
   const tags = normalizeTags(f.tags);
   return entries.filter((e) => {
     if (f.kinds.length && !f.kinds.includes(e.kind) &&
-        !(f.kinds.includes('starred') && e.kind === 'loop' && e.starred)) return false;
+        !(f.kinds.includes('starred') && e.starred)) return false;
     if (tags.some((t) => !e.tags.includes(t))) return false;
     if (!terms.length) return true;
     const h = haystack(e);

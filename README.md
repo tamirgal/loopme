@@ -19,7 +19,7 @@ Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save t
 - **Find a phrase.** Search the **Loop library** by passage name, song, artist, channel, note, or tag. Play a result, then choose **Next** to move through the matches.
 - **Build up speed.** Open **Metronome** to set the tempo and accents. Its trainer can raise the tempo gradually as you play.
 - **Find a video.** Search by title or channel in **Continue practicing**. Select a channel name in the player or a list to see all your saved videos from that channel.
-- **Star a loop.** Select the star beside a saved loop in the player or library. Choose **★ Starred** beside the other library filters to practice your favorites. Select **Bookmarks** as well to include bookmarks alongside starred loops. **All** clears the category selection and keeps your search and tags. Stars follow your library through backups and Drive sync and stay private when you share a link.
+- **Star a loop or bookmark.** Select the star beside a saved passage in the player or library. Choose **★ Starred** to see your favorite loops and bookmarks. Select **Bookmarks** as well to include all bookmarks. **All** clears the category selection and keeps your search and tags. Stars follow your library through backups and Drive sync and stay private when you share a link.
 - **Keep a single moment.** With A and B clear, press <kbd>M</kbd> to bookmark the playhead. When you open a timestamped YouTube link, **Save linked instant** keeps the original timestamp even after playback moves on.
 
 <img src="docs/images/loop-library.png" width="449" alt="Searching the Loop library for pentatonic finds two loops and a bookmark, with timing, notes, and tags for each result.">

@@ -471,7 +471,7 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     tagSync.set(t);
   }, [tagSync]);
   const retryVideoTags = useCallback(() => { void tagSync.retry(); }, [tagSync]);
-  const flushLoop = useCallback((id: string) => { void sync.flush(id); }, [sync]);
+  const flushLoop = useCallback((id: string) => sync.flush(id), [sync]);
 
   /**
    * Edit one end of a SAVED loop by typing. Persisted at once; if that loop is what the working A/B currently

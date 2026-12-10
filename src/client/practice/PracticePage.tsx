@@ -1,3 +1,4 @@
+import { useAnchoredDialog } from './useAnchoredDialog';
 import { VideoCredits, shelfUrl } from './CreditLink';
 import { LoopStar } from './LoopStar';
 import { OpenVideoForm } from './OpenVideoForm';
@@ -458,14 +459,16 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             <div className="pr-panel-head pr-passages-head">
               <h2 className="pr-passages-title">Loops and bookmarks</h2>
               <button className="pr-passages-toggle" aria-expanded={showPassages} aria-controls="pr-passages" onClick={() => setShowPassages(!showPassages)}>
-                Loops and bookmarks ({s.loops.length}) <span aria-hidden="true">{showPassages ? '▴' : '▾'}</span>
+                Loops and bookmarks <span aria-hidden="true">{showPassages ? '▴' : '▾'}</span>
               </button>
+              {!snapshot && ordered.some(l => !isPoint(l) && !l.id.startsWith('tmp-')) &&
+                <a className="pr-practice-video" aria-label="Practice all loops" href={'#/practice-video/' + videoId}>
+                  <span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11L13 8z" /></svg>Practice all</span>
+                </a>}
               {!snapshot && <button className="pr-tags-toggle" aria-label="Video tags" aria-expanded={showVideoTags}
                 aria-controls="pr-video-tag-fields" onClick={() => setShowVideoTags(!showVideoTags)}>Tags</button>}
               {s.video && <ShareButton compact videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
             </div>
-            {!snapshot && ordered.some(l => !isPoint(l) && !l.id.startsWith('tmp-')) &&
-              <a className="pr-practice-video" href={'#/practice-video/' + videoId}>Practice all loops</a>}
             {!snapshot && <div id="pr-video-tag-fields" hidden={!showVideoTags}>
               <TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
                 placeholder="Tag the whole video, then Enter" onChange={s.setVideoTags} />
@@ -476,8 +479,8 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                   {s.tagState.error ? <>Video tags not saved yet ({s.tagState.error}). <button type="button" onClick={s.retryVideoTags}>Retry</button></> : 'Saving video tags…'}</p>)}
             {videoTags.length > 0 && <div className="pr-shared-video-tags" aria-label="Tags for all passages">
               <span>Video tags</span>
-              {videoTags.map(tag => snapshot ? <span className="pr-tag inh" key={tag}>#{tag}</span> :
-                <a key={tag} className="pr-tag inh" href={libraryUrl({ tags: [tag] })}>#{tag}</a>)}
+              {videoTags.map(tag => snapshot ? <span className="pr-passage-tag" key={tag}>{tag}</span> :
+                <a key={tag} className="pr-passage-tag" href={libraryUrl({ tags: [tag] })}>{tag}</a>)}
             </div>}
             <div id="pr-passages" className={showPassages ? undefined : "pr-passages-folded"}>
               {snapshot && !s.loops.length && <p>No shared passages.</p>}
@@ -485,7 +488,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
               <ul className="pr-loops" data-testid="loops-list">
                 {ordered.map((l) => (
                   <LoopRow readOnly={!!snapshot} key={l.id} loop={l} slot={slotOf(l)} active={currentId === l.id} editing={s.editingId === l.id} flash={s.flashId === l.id}
-                    share={s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={l} />}
+                    share={s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={l} passageActions />}
                     playing={currentId === l.id && s.playing} playbackDisabled={s.player.status !== 'ready'}
                     onPlaybackClick={() => currentId === l.id ? s.togglePlay() : s.recall(l, true)}
                     onSelect={() => s.recall(l, !!snapshot)} onEdit={(patch, immediate) => s.editLoop(l.id, patch, immediate)} onFlush={() => s.flushLoop(l.id)}
@@ -504,35 +507,25 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
 }
 const posRound = (ms: number) => Math.round(ms);
 
-function InlinePassageName({ name, save, openDetails }: { name: string; save: (name: string) => void; openDetails: () => void }) {
-  const [renaming, setRenaming] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  if (!renaming) return <>{name} <button type="button" className="pr-rename" ref={trigger}
-    aria-label={`Rename ${name}`} title="Rename passage" onClick={() => setRenaming(true)}>
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-      <path d="m3 10 7.8-7.8 3 3L6 13l-3.8.8zM9 4l3 3" strokeWidth="1.5" strokeLinejoin="round" />
-    </svg>
-  </button></>;
+function InlinePassageName({ name, close, save }: {
+  name: string; close: (restoreFocus: boolean) => void; save: (value: string) => Promise<void>;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  async function finish(commit: boolean, restoreFocus = true) {
+    const value = input.current?.value.trim();
+    if (commit && value && value !== name) await save(value);
+    close(restoreFocus);
+  }
   return <span className="pr-name-tools" onBlur={e => {
-    if (!e.currentTarget.contains(e.relatedTarget)) setRenaming(false);
+    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) finish(true, false);
   }}>
-    <input autoFocus className="pr-inline-name" aria-label="Passage name" defaultValue={name} maxLength={120}
-      onFocus={e => e.currentTarget.select()} onBlur={e => {
-        const next = e.currentTarget.value.trim();
-        if (next && next !== name) save(next);
-      }} onKeyDown={e => {
+    <input autoFocus ref={input} className="pr-inline-name" aria-label="Passage name" defaultValue={name} maxLength={120}
+      enterKeyHint="done" onFocus={e => e.currentTarget.select()} onKeyDown={e => {
         if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-        e.preventDefault(); e.stopPropagation();
-        if (e.key === 'Escape') e.currentTarget.value = name;
-        e.currentTarget.blur();
-        requestAnimationFrame(() => trigger.current?.focus());
+        e.preventDefault(); e.stopPropagation(); finish(e.key === 'Enter');
       }} />
-    <button type="button" className="pr-name-details" onMouseDown={e => e.preventDefault()} onClick={e => {
-      const input = e.currentTarget.previousElementSibling;
-      if (input instanceof HTMLInputElement) input.blur();
-      setRenaming(false);
-      openDetails();
-    }}>Edit details</button>
+    <button type="button" aria-label="Save name" onClick={() => finish(true)}>✓</button>
+    <button type="button" aria-label="Cancel rename" onClick={() => finish(false)}>×</button>
   </span>;
 }
 
@@ -545,12 +538,20 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
   share: React.ReactNode; readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
   playing: boolean; playbackDisabled: boolean; onPlaybackClick: () => void;
   artist: string; onArtist: (a: string) => void; onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[]; artistHints: string[];
-  onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[]; starred?: boolean }, immediate?: boolean) => void; onFlush: () => void;
+  onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[]; starred?: boolean }, immediate?: boolean) => void; onFlush: () => Promise<void>;
   onTime: (which: 'start' | 'end', text: string) => string | null; onToggleEdit: () => void; onDelete: () => void;
 }) {
   const [name, setName] = useState(loop.name);
   const li = useRef<HTMLLIElement>(null);
-  const displayedTags = unionTags(videoTags, loop.tags);
+  const actions = useRef<HTMLDialogElement>(null);
+  const [renaming, setRenaming] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const pointerType = useRef('');
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const renameFromTitle = useRef(false);
+  useAnchoredDialog(actions, anchor);
+  const displayedTags = unionTags(loop.tags).filter(tag => !videoTags.includes(tag));
   const point = isPoint(loop);
   const playbackLabel = `${playing ? 'Pause' : 'Play'} ${point ? 'bookmark' : 'loop'} “${loop.name}”`;
   useEffect(() => { setName(loop.name); }, [loop.name]);
@@ -577,13 +578,20 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d={playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M6 3.5v17l14-8.5z'} />
           </svg>
-          {slot <= 9 && <small aria-hidden="true">{slot}</small>}
         </button>
-        <span className="pr-loop-title"><span className="pr-kind" aria-hidden="true">{point ? '⚑' : '↻'}</span>{' '}
-          {readOnly ? loop.name : <InlinePassageName name={loop.name} openDetails={() => {
-            if (!editing) onToggleEdit();
-            requestAnimationFrame(() => li.current?.querySelector<HTMLInputElement>('.pr-loop-name')?.focus());
-          }} save={value => { onEdit({ name: value }); onFlush(); }} />}
+        <span className="pr-loop-title">
+          {renaming && !readOnly ? <InlinePassageName name={loop.name} close={restoreFocus => {
+            setRenaming(false);
+            if (restoreFocus) requestAnimationFrame(() => (renameFromTitle.current ? titleButton : more).current?.focus({ preventScroll: true }));
+          }} save={value => { onEdit({ name: value }); return onFlush(); }} /> : readOnly ? loop.name :
+              <button type="button" className="pr-passage-name" ref={titleButton} title="Select passage · Double-click to rename"
+                onPointerDown={e => { pointerType.current = e.pointerType; }}
+                onClick={e => { if (e.detail <= 1) onSelect(); }}
+                onDoubleClick={() => {
+                  if (pointerType.current !== 'mouse') return;
+                  renameFromTitle.current = true;
+                  setRenaming(true);
+                }}>{loop.name}</button>}
         </span>
       <button className="pr-loop-row" onClick={onSelect} aria-current={active ? 'true' : undefined}
         aria-label={point
@@ -591,22 +599,44 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
           : `Loop ${loop.name}, ${fmtTime(loop.startMs, true)} to ${fmtTime(loop.endMs as number, true)}, ${(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)} seconds${slot <= 9 ? `, key ${slot}` : ''}`}
         title={point ? 'Go to this bookmark' : 'Loop this range'}>
         <span className="pr-loop-meta">
+          <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d={point ? 'M6 3h12v18l-6-4-6 4z' : 'M4 11V9a3 3 0 0 1 3-3h12m-4-4 4 4-4 4M20 13v2a3 3 0 0 1-3 3H5m4 4-4-4 4-4'} />
+          </svg>{point && <span>Bookmark ·</span>}
           <span className="pr-loop-times" data-kind={point ? 'point' : 'loop'}>
             <span className="pr-time">{fmtTime(loop.startMs, true)}</span>{!point && <>–<span className="pr-time">{fmtTime(loop.endMs as number, true)}</span></>}</span>
-          <span className="pr-loop-dur">{point ? 'point' : `${(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)}s`}</span>
+          {!point && <span className="pr-loop-dur">· {(((loop.endMs as number) - loop.startMs) / 1000).toFixed(1)}s</span>}
         </span>
       </button>
       </div>
-      {!point && !readOnly && <LoopStar name={loop.name} starred={!!loop.starred} toggle={() => onEdit({ starred: !loop.starred }, true)} />}
-      {share}
-      {!readOnly && <button className="pr-loop-edit" onClick={onToggleEdit} aria-expanded={editing} data-testid="loop-edit-toggle"
-        aria-label={`${editing ? 'Close editor for' : 'Edit'} ${loop.name}`} title={editing ? 'Close the editor' : 'Edit name, times and note'}>
-        {editing ? 'Done' : 'Edit'}</button>}
+      {!renaming && <>
+        {!readOnly && <LoopStar kind={point ? 'bookmark' : 'loop'} name={loop.name} starred={!!loop.starred} toggle={() => onEdit({ starred: !loop.starred }, true)} />}
+        {editing ? <button type="button" data-testid="loop-edit-toggle" onClick={onToggleEdit}>Done</button> :
+          <button type="button" ref={more} className="pr-passage-more" aria-haspopup="dialog" aria-label={`More actions for ${loop.name}`}
+            aria-expanded={!!anchor} onClick={e => {
+              if (actions.current?.open) actions.current.close();
+              else { setAnchor(e.currentTarget); actions.current?.show(); }
+            }}>•••</button>}
+      </>}
+      <dialog ref={actions} className="pr-share-dialog pr-passage-dialog" aria-label={`Actions for ${loop.name}`}
+        onClose={() => { if (!actions.current?.open) setAnchor(null); }}
+        onKeyDown={e => {
+          e.stopPropagation();
+          if (e.key === 'Escape') { actions.current?.close(); more.current?.focus({ preventScroll: true }); }
+        }}>
+        <header><h2>{loop.name}</h2><button type="button" aria-label="Close passage actions" onClick={() => actions.current?.close()}>×</button></header>
+        {!readOnly && <>
+          <button type="button" onClick={() => { actions.current?.close(); renameFromTitle.current = false; setRenaming(true); }}>Rename</button>
+          {!editing && <button type="button" data-testid="loop-edit-toggle" onClick={() => { actions.current?.close(); onToggleEdit(); }}>Edit {point ? 'bookmark' : 'loop'}</button>}
+        </>}
+        {share}
+      </dialog>
       </div>
       {readOnly && loop.notes && <p className="pr-fine">{loop.notes}</p>}
       {!editing && displayedTags.length > 0 && (
-        <p className="pr-tagrow pr-loop-tags" data-has-own={!!loop.tags?.length} aria-label="Tags">{displayedTags.map((t) => (
-          readOnly ? <span className={loop.tags?.includes(t) ? "pr-tag" : "pr-tag inh"} key={t}>#{t}</span> : <a key={t} className={`pr-tag${videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? ' inh' : ''}`} href={libraryUrl({ tags: [t] })} onClick={(e) => { e.preventDefault(); onTag(t); }} title={videoTags.includes(t) && !(loop.tags ?? []).includes(t) ? 'From the video — show everything tagged this in the Loop library' : 'Show everything tagged this in the Loop library'} data-testid="loop-tag-link">#{t}</a>))}</p>
+        <p className="pr-tagrow pr-loop-tags" aria-label="Passage tags">{displayedTags.map(t => readOnly
+            ? <span className="pr-passage-tag" key={t}>{t}</span>
+            : <a className="pr-passage-tag" key={t} href={libraryUrl({ tags: [t] })} onClick={e => { e.preventDefault(); onTag(t); }}
+                title="Show everything tagged this in the Loop library" data-testid="loop-tag-link">{t}</a>)}</p>
       )}
       {editing && (
         <div className="pr-loop-editor" data-testid="loop-editor">

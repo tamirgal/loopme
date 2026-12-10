@@ -95,7 +95,7 @@ describe('searchLibrary', () => {
     expect(ids('', { tags: ['slow'] })).toEqual(['a1', 'b1']);
     expect(ids('', { tags: ['slow', 'bends'] })).toEqual(['a1']);
     expect(ids('', { tags: ['#SLOW'] })).toEqual(['a1', 'b1']);
-    expect(ids('', { kind: 'point' })).toEqual(['a2']);
+    expect(ids('', { kinds: ['point'] })).toEqual(['a2']);
     expect(ids('intro', { tags: ['slow'] })).toEqual(['b1']);
   });
   it('no match → empty (a usable state), order of the full list is preserved', () => {
@@ -121,11 +121,14 @@ describe('neighbour (previous/next walk exactly the filtered list)', () => {
 
 describe('library URL', () => {
   it('round-trips search, tags, kind and selection; defaults write nothing', () => {
-    const url = libraryUrl({ q: ' bend ', tags: ['Slow', 'slow', 'picking'], kind: 'loop', videoId: 'aaaaaaaaaaa', loopId: 'a1' });
+    const url = libraryUrl({ q: ' bend ', tags: ['Slow', 'slow', 'picking'], kinds: ['loop'], videoId: 'aaaaaaaaaaa', loopId: 'a1' });
     expect(url).toBe('#/library?q=bend&tag=slow&tag=picking&kind=loop&v=aaaaaaaaaaa&i=a1');
-    expect(parseLibraryUrl(url.split('?')[1])).toEqual({ q: 'bend', tags: ['slow', 'picking'], kind: 'loop', videoId: 'aaaaaaaaaaa', loopId: 'a1' });
+    expect(parseLibraryUrl(url.split('?')[1])).toEqual({ q: 'bend', tags: ['slow', 'picking'], kinds: ['loop'], videoId: 'aaaaaaaaaaa', loopId: 'a1' });
     expect(libraryUrl({})).toBe('#/library');
-    expect(parseLibraryUrl('kind=bogus').kind).toBe('all');
+    expect(parseLibraryUrl('kind=bogus').kinds).toEqual([]);
+    const multi = parseLibraryUrl('kind=starred&kind=point&kind=unknown&kind=starred');
+    expect(multi.kinds).toEqual(['point', 'starred']);
+    expect(libraryUrl(multi)).toBe('#/library?kind=point&kind=starred');
   });
 });
 

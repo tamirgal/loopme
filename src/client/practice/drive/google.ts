@@ -533,6 +533,18 @@ export class GoogleDrive implements Transport {
       return { id: f.id, checksum: f.md5Checksum, size: Number(f.size) };
     });
   }
+  async lookupEdit(id: string, kind: string): Promise<RemoteFile> {
+    const fields = 'id,ownedByMe,trashed,mimeType,appProperties,size,md5Checksum';
+    const response = await this.request(ROOT + '/files/' + encodeURIComponent(id) + '?fields=' + fields,
+      { cache: 'no-store' });
+    const file: Entry = await response.json();
+    const size = Number(file.size);
+    if (file.id !== id || !file.ownedByMe || file.trashed || file.mimeType !== 'application/json' ||
+        file.appProperties?.loopme !== await this.marker || file.appProperties?.kind !== kind ||
+        !editKinds.has(kind) || !Number.isSafeInteger(size) || size <= 0 || !file.md5Checksum)
+      throw new Error('Drive could not verify the saved history file. Check Drive and retry.');
+    return { id, checksum: file.md5Checksum, size };
+  }
   async reserve(): Promise<string> {
     const { ids } = await (
       await this.request(ROOT + '/files/generateIds?count=1&space=drive')

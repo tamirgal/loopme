@@ -1,4 +1,4 @@
-import { decodePack, encodePack, type PackStorage } from './packs';
+import { checksumOf, decodePack, encodePack, type PackStorage } from './packs';
 import { downloadHistory, DOWNLOAD_CONCURRENCY } from './downloads';
 import {
   CHECKPOINT_INTERVAL,
@@ -54,6 +54,7 @@ export interface Transport {
     known?: SyncState['known'],
   ): Promise<Ledger | undefined>;
   list(): Promise<RemoteFile[]>;
+  lookupEdit?(id: string, kind: string): Promise<RemoteFile>;
   read(id: string): Promise<Batch>;
   readVerified?(file: RemoteFile): Promise<Batch>;
   reserve(): Promise<string>;
@@ -79,6 +80,8 @@ export interface SyncState {
   registers: Registers;
   baseline: [string, Value][];
   known: Record<string, { checksum: string; batch: string }>;
+  // Directly verified uploads whose IDs have yet to appear in the changes feed.
+  awaitingListing?: Record<string, string>;
   pending: { batch: Batch; file?: string }[];
   conflicts: Conflict[];
 }
@@ -224,13 +227,19 @@ export async function runSync(
   if (initial.compact || initial.recovery)
     throw new Error('The compact Drive library is missing. Your local library is retained.');
   const listed = new Map(files.map((f) => [f.id, f]));
+  const nowListed = Object.keys(initial.awaitingListing ?? {}).filter((id) => listed.has(id));
   for (const [id, known] of Object.entries(initial.known)) {
+    const kind = initial.awaitingListing?.[id];
+    if (!listed.has(id) && kind && drive.lookupEdit) {
+      const file = await drive.lookupEdit(id, kind);
+      listed.set(file.id, file);
+    }
     if (listed.get(id)?.checksum !== known.checksum)
       throw new Error(
         'Drive history was moved to trash, removed or edited. Restore the original files in Drive, then retry.',
       );
   }
-  let historyBytes = files.reduce((bytes, f) => bytes + f.size, 0);
+  let historyBytes = [...listed.values()].reduce((bytes, f) => bytes + f.size, 0);
   if (historyBytes > MAX_HISTORY_BYTES)
     throw new Error('Drive sync history exceeds the 128 MiB limit. Local edits are retained.');
   const seed = await selectCheckpoint(drive.checkpoints, initial, listed, signal, undefined, report);
@@ -280,6 +289,9 @@ export async function runSync(
         if (!seed.batchIds.has(p.batch.id)) applyBatch(s.registers, p.batch);
       }
     }
+    for (const id of nowListed) {
+      if (s.awaitingListing) delete s.awaitingListing[id];
+    }
     const applied = new Set([
       ...Object.values(s.known).map((f) => f.batch),
       ...s.pending.map((p) => p.batch.id),
@@ -326,17 +338,27 @@ export async function runSync(
     await guard();
     await drive.create(file, next.batch);
     report?.({ label: 'Files uploaded · verifying with Drive', completed: uploaded + 1, total: uploaded + s.pending.length });
-    // A confirmed push stays queued until observed by list/read. This also handles lost upload responses.
+    // Read back the frozen batch even after a retried upload with the same reserved ID.
     const [body, inventory] = await Promise.allSettled([drive.read(file), drive.list()]);
     if (body.status === 'rejected') throw body.reason;
     if (inventory.status === 'rejected') throw inventory.reason;
     const actual = body.value, confirmed = inventory.value;
     if (!same(actual, next.batch)) throw new Error('Drive upload verification failed.');
-    historyBytes = confirmed.reduce((bytes, f) => bytes + f.size, 0);
-    const metadata = confirmed.find((f) => f.id === file);
+    for (const entry of confirmed) listed.set(entry.id, entry);
+    const kind = editFileKind(next.batch.writes[0].key);
+    const inFeed = confirmed.find((f) => f.id === file);
+    const metadata = inFeed ?? await drive.lookupEdit?.(file, kind);
     if (!metadata) throw new Error('Waiting for Drive to list the saved edit.');
+    if (!inFeed) {
+      const bytes = new TextEncoder().encode(JSON.stringify(next.batch));
+      if (metadata.id !== file || metadata.size !== bytes.length || metadata.checksum !== checksumOf(bytes))
+        throw new Error('Drive upload verification failed.');
+    }
+    listed.set(file, metadata);
+    historyBytes = [...listed.values()].reduce((bytes, f) => bytes + f.size, 0);
     await store.update((old) => {
       const state = check(old, session);
+      if (!inFeed) (state.awaitingListing ??= {})[file] = kind;
       state.known[file] = { checksum: metadata.checksum, batch: next.batch.id };
       state.pending = state.pending.filter((p) => p.batch.id !== next.batch.id);
       return { state, result: null };

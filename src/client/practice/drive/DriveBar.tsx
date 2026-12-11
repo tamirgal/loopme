@@ -180,6 +180,7 @@ export function DriveBar({
       document.hidden || paused.current || Date.now() < retryAt.current
     ) return;
     running.current = true;
+    setMessage('');
     setBusy(true);
     setProgress({ label: 'Starting sync' });
     try {

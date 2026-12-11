@@ -69,6 +69,47 @@ async function client(drive: MockDrive) {
   };
 }
 describe('independent clients with shared mock Google Drive', () => {
+  it('confirms a saved edit during feed lag and rechecks it after a reload', async () => {
+    const drive = new MockDrive();
+    const inventory = drive.list;
+    const lookupEdit = vi.fn(async (id: string) => (await inventory()).find((f) => f.id === id)!);
+    Object.assign(drive, { lookupEdit });
+    drive.list = async () => [];
+    const upload = vi.spyOn(drive, 'create');
+    const a = await client(drive);
+    await a.seed();
+    await a.sync();
+    expect((await a.store.state())?.pending).toHaveLength(0);
+    const reload = () => runSync(driveStore(a.name), drive, a.session, new AbortController().signal);
+    for (let cycle = 0; cycle < 3; cycle++) await reload();
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(lookupEdit).toHaveBeenCalledTimes(4);
+    const file = (await inventory())[0];
+    lookupEdit.mockResolvedValueOnce({ ...file, checksum: 'changed' });
+    await expect(reload()).rejects.toThrow('removed or edited');
+    drive.list = inventory;
+    await reload();
+    const peer = await client(drive);
+    await peer.sync();
+    expect((await peer.read()).items[0].name).toBe('Verse');
+    drive.list = async () => [];
+    await expect(reload()).rejects.toThrow('removed or edited');
+    expect(lookupEdit).toHaveBeenCalledTimes(5);
+  });
+  it('retains the frozen outbox entry when direct upload verification fails', async () => {
+    const drive = new MockDrive();
+    const inventory = drive.list;
+    drive.list = async () => [];
+    Object.assign(drive, { lookupEdit: async () => ({ ...(await inventory())[0], checksum: 'wrong' }) });
+    const a = await client(drive);
+    await a.seed();
+    await expect(a.sync()).rejects.toThrow('upload verification failed');
+    expect((await a.store.state())?.pending).toHaveLength(1);
+    drive.list = inventory;
+    await a.sync();
+    expect(drive.files.size).toBe(1);
+    expect((await a.store.state())?.pending).toHaveLength(0);
+  });
   it('converges concurrent offline edits, preserves playback, handles reversed history and duplicate retries', async () => {
     const d = new MockDrive(),
       a = await client(d),

@@ -36,6 +36,8 @@ class Drive:
         self.uploads = 0
         self.changes = []
         self.failure = None
+        self.delay_feed = False
+        self.direct_edit_checks = 0
 
     def handle(self, route):
         req = route.request
@@ -57,6 +59,8 @@ class Drive:
             return respond({"startPageToken": str(len(self.changes))})
         if url.path.endswith("/changes"):
             since = int(query["pageToken"][0])
+            if self.delay_feed:
+                return respond({"changes": [], "newStartPageToken": str(since)})
             return respond({"changes": self.changes[since:], "newStartPageToken": str(len(self.changes))})
         if url.path.endswith("/about"):
             return respond({"user": {"permissionId": "mock-musician", "emailAddress": "player@example.test"}})
@@ -68,6 +72,8 @@ class Drive:
             if req.method == "GET" and query.get("alt") == ["media"]:
                 return route.fulfill(status=200, headers=headers, content_type="application/json", body=file["raw"])
             if req.method == "GET":
+                if self.delay_feed and "md5Checksum" in query.get("fields", [""])[0]:
+                    self.direct_edit_checks += 1
                 return respond(file["metadata"])
             if req.method == "PATCH":
                 if "if-match" in req.headers and req.headers["if-match"] != headers["etag"]:
@@ -303,7 +309,11 @@ def run(browser, url, trial=False, benchmark=False):
         laptop.keyboard.press("Escape")
         expect(laptop.get_by_role("dialog")).to_have_count(0)
         expect(entry).to_be_focused()
+        mock.delay_feed = not trial and not benchmark
         connect(laptop)
+        if mock.delay_feed:
+            assert mock.direct_edit_checks > 0
+            mock.delay_feed = False
         assert mock.uploads == 1
         if benchmark:
             benchmark_catchup(mock, laptop, client, url)
@@ -362,7 +372,9 @@ def run(browser, url, trial=False, benchmark=False):
         phone.goto(url+"#/library")
         expect(phone.locator("[data-row]")).to_have_count(1)
         settings(phone)
+        phone.set_viewport_size({**phone.viewport_size, "width": 320})
         check_dropdown(phone, phone.locator(".drive-indicator"))
+        phone.set_viewport_size({**phone.viewport_size, "width": 390})
         # A suspended tab may keep the sync lock. The foreground tab must remain usable.
         phone.evaluate("""async () => {
             const key = Object.keys(localStorage).find(k => k.endsWith(':drive-event'));

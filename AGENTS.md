@@ -17,6 +17,14 @@ Use Node.js 22 and npm. Install with `npm ci`, run the dev server with `npm run 
 - `public/` contains favicons and redistribution notices. `.github/workflows/pages.yml` publishes the built `dist/` directory after manual dispatch.
 - `scripts/check_static.py` verifies the built application using isolated browser profiles, a temporary static server and synthetic data.
 
+## UI decisions
+
+- Before adding a control, inspect the screen where it will live. Identify the user's main task and what the new control will push out of view, especially on a phone.
+- For a frequent action, compare an inline control with a menu. Prefer visible, one-tap choices when their labels fit comfortably. Use a menu when the choices are numerous, long, or rarely needed.
+- Put controls beside the content they affect. Before adding a toolbar or a full-width row, try the existing row with realistic content.
+- Keep the current state visible, keyboard focus clear, and touch targets at least 44px tall. Save space by arranging controls while preserving readable text and comfortable hit areas.
+- Before handoff, inspect the rendered change at 320px and desktop width. Use populated data, long labels, and active filters where applicable. Report one concrete observation about fit or interaction.
+
 ## Google Drive sync and shareable links
 
 Evaluate **Google Drive sync** and **shareable links** separately when designing every new feature or changing an existing one. Recheck both before handoff. Record the decision for each in the PR description or handoff, including the reason when a feature is device-local or outside a link’s scope.

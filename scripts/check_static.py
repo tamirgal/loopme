@@ -110,6 +110,38 @@ def check_shelf_filters(browser, base):
         expect(shelf.get_by_role("link", name="Simulation")).to_have_count(1)
 
 
+def check_mobile_library_sort(browser, base):
+    date = "2026-01-01T00:00:00Z"
+    video = dict(videoId="aaaaaaaaaaa", title="Practice session", channel="Practice",
+                 durationMs=0, lastPositionMs=0, speed=1, lastLoopId=None,
+                 range=dict(startMs=None, endMs=None, enabled=False),
+                 createdAt=date, updatedAt=date, lastOpenedAt=date)
+    verse = dict(videoId=video["videoId"], id="verse", name="Verse", notes="",
+                 startMs=1000, endMs=3000, createdAt=date, updatedAt=date)
+    later = "2026-01-02T00:00:00Z"
+    chorus = dict(verse, id="chorus", name="Chorus", startMs=4000, endMs=6000,
+                  createdAt=later, updatedAt=later)
+    backup = dict(format="LoopMe", version=1, videos=[video], items=[verse, chorus])
+    with browser.new_context(viewport={"width": 320, "height": 844}, is_mobile=True, has_touch=True) as context:
+        page = context.new_page()
+        page.goto(base + "#/")
+        enable_youtube(page)
+        page.locator('input[type=file]').set_input_files(dict(name="practice.json",
+            mimeType="application/json", buffer=json.dumps(backup).encode()))
+        expect(page.get_by_test_id("shelf")).to_contain_text("Practice session")
+        page.goto(base + "#/library?kind=loop&sim=1")
+        rows = page.get_by_test_id("lib-row")
+        expect(rows).to_have_count(2)
+        expect(rows.first).to_contain_text("Verse")
+        newest = page.get_by_role("button", name="Newest", exact=True)
+        expect(newest).to_be_in_viewport(ratio=1)
+        assert newest.bounding_box()["height"] >= 44
+        assert page.evaluate("document.documentElement.scrollWidth <= 320")
+        newest.tap()
+        expect(newest).to_have_attribute("aria-pressed", "true")
+        expect(rows.first).to_contain_text("Chorus")
+
+
 def check_pasted_video(browser, base):
     with browser.new_context(viewport={"width": 390, "height": 844}) as context:
         page = context.new_page()
@@ -651,6 +683,7 @@ if __name__ == "__main__":
             browser = playwright.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
                 check_shelf_filters(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
+                check_mobile_library_sort(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_pasted_video(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_player_privacy(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check(browser,f"http://127.0.0.1:{server.server_port}/example-repo/",directory)

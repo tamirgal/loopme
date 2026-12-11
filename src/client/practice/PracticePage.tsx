@@ -216,8 +216,11 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
     sim: simDur ? { durationMs: simDur, failWith } : null,
     startOverrideMs: initialStart.current ?? linkedMs,
   });
-  const [lib, setLib] = useState<LibraryEntry[]>([]);   // only for tag/artist suggestions while an editor is open
-  useEffect(() => { if (s.editingId && !embedded) practiceApi.library().then(setLib, () => undefined); }, [s.editingId, embedded]);
+  const [showVideoDetails, setShowVideoDetails] = useState(false);
+  const [lib, setLib] = useState<LibraryEntry[]>([]);
+  useEffect(() => {
+    if (showVideoDetails && !embedded && !snapshot) practiceApi.library().then(setLib, () => undefined);
+  }, [showVideoDetails, embedded, snapshot]);
   // The shared tag vocabulary (video + item tags of EVERY video, incl. videos with no items) feeds both tag editors.
   const [vocab, setVocab] = useState<TagCount[]>([]);
   // Only the LATEST read may land (a slower, older read must not overwrite a newer one), and a read is re-issued after every
@@ -228,7 +231,6 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   // ?edit=<loopId> (from the Loop library): open that item's editor once the record has loaded.
   const editWanted = q.get('edit');
   const [showPassages, setShowPassages] = useState(true);
-  const [showVideoTags, setShowVideoTags] = useState(false);
   useEffect(() => { if (!embedded && editWanted && s.loops.some((l) => l.id === editWanted)) s.setEditingId(editWanted); }, [editWanted, embedded, s.video?.videoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Loop library audition: the LATEST request only, applied once, when this video's player is ready
@@ -465,11 +467,12 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 <a className="pr-practice-video" aria-label="Practice all loops" href={'#/practice-video/' + videoId}>
                   <span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11L13 8z" /></svg>Practice all</span>
                 </a>}
-              {!snapshot && <button className="pr-tags-toggle" aria-label="Video tags" aria-expanded={showVideoTags}
-                aria-controls="pr-video-tag-fields" onClick={() => setShowVideoTags(!showVideoTags)}>Tags</button>}
+              {!snapshot && <button className="pr-tags-toggle" aria-expanded={showVideoDetails}
+                aria-controls="pr-video-details" onClick={() => setShowVideoDetails(!showVideoDetails)}>Artist &amp; tags</button>}
               {s.video && <ShareButton compact videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
             </div>
-            {!snapshot && <div id="pr-video-tag-fields" hidden={!showVideoTags}>
+            {!snapshot && <div id="pr-video-details" hidden={!showVideoDetails}>
+              <ArtistField artist={artist} hints={artistSuggestions(lib, '', 40)} onCommit={s.setArtist} />
               <TagInput label="Video tags" inputLabel="Add a video tag" testId="video-tags" tags={videoTags} vocab={vocab}
                 placeholder="Tag the whole video, then Enter" onChange={s.setVideoTags} />
               <p className="pr-fine" data-testid="video-tags-help">Applies to all passages in this video.</p>
@@ -493,7 +496,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                     onPlaybackClick={() => currentId === l.id ? s.togglePlay() : s.recall(l, true)}
                     onSelect={() => s.recall(l, !!snapshot)} onEdit={(patch, immediate) => s.editLoop(l.id, patch, immediate)} onFlush={() => s.flushLoop(l.id)}
                     onTime={(which, text) => s.editLoopTime(l.id, which, text)}
-                    artist={artist} onArtist={s.setArtist} onTag={(t) => navigate(libraryLinkFor({ tags: [t] }))} vocab={vocab} videoTags={videoTags} artistHints={artistSuggestions(lib, '', 40)}
+                    onTag={(t) => navigate(libraryLinkFor({ tags: [t] }))} vocab={vocab} videoTags={videoTags}
                     onToggleEdit={() => s.setEditingId(s.editingId === l.id ? null : l.id)}
                     onDelete={() => { if (!l.notes.trim() || confirm(`Delete “${l.name}” and its note?`)) s.deleteLoop(l.id); }} />
                 ))}
@@ -534,10 +537,10 @@ function InlinePassageName({ name, close, save }: {
  * name, typed start/end, and the note ("Add a note…" when empty). Edits live in the session state, so closing or switching the
  * editor never loses a note.
  */
-function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisabled, onPlaybackClick, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, artist, onArtist, onTag, vocab, videoTags, artistHints }: {
+function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisabled, onPlaybackClick, editing, flash, onSelect, onEdit, onFlush, onTime, onToggleEdit, onDelete, onTag, vocab, videoTags }: {
   share: React.ReactNode; readOnly?: boolean; loop: PracticeLoop; slot: number; active: boolean; editing: boolean; flash: boolean;
   playing: boolean; playbackDisabled: boolean; onPlaybackClick: () => void;
-  artist: string; onArtist: (a: string) => void; onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[]; artistHints: string[];
+  onTag: (t: string) => void; vocab: TagCount[]; videoTags: string[];
   onSelect: () => void; onEdit: (p: { name?: string; notes?: string; tags?: string[]; starred?: boolean }, immediate?: boolean) => void; onFlush: () => Promise<void>;
   onTime: (which: 'start' | 'end', text: string) => string | null; onToggleEdit: () => void; onDelete: () => void;
 }) {
@@ -649,12 +652,11 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
           </div>
           {videoTags.length > 0 && (
             <div className="pr-tags" data-testid="inherited-tags">
-              <span className="pr-tf-label">Inherited from the video (edit under “Video tags”)</span>
+              <span className="pr-tf-label">Inherited from the video (edit under “Artist &amp; tags”)</span>
               <div className="pr-tagrow" role="list">{videoTags.map((t) => <span key={t} role="listitem" className="pr-tag inh">#{t}</span>)}</div>
             </div>)}
           <TagInput label="Item tags" inputLabel={`Add a tag to ${loop.name}`} testId="tag-editor" tags={loop.tags ?? []} vocab={vocab} also={videoTags}
             placeholder="Add an item tag, then Enter" onChange={(tags) => onEdit({ tags }, true)} />
-          <ArtistField artist={artist} hints={artistHints} onCommit={onArtist} />
           <label className="pr-timefield wide"><span className="pr-tf-label">{loop.notes ? 'Note' : 'Add a note'}</span>
             <textarea className="pr-loop-notes" aria-label={`Notes for ${loop.name}`} placeholder="Add a note…" rows={loop.notes ? 3 : 2} value={loop.notes} maxLength={4000}
               onChange={(e) => onEdit({ notes: e.target.value })} onBlur={onFlush} /></label>
@@ -672,9 +674,9 @@ function ArtistField({ artist, hints, onCommit }: { artist: string; hints: strin
   const commit = () => { const n = v.replace(/\s+/g, ' ').trim(); setV(n); if (n !== artist) onCommit(n); };
   const id = useRef(`pr-artists-${Math.random().toString(36).slice(2, 8)}`).current;
   return (
-    <label className="pr-timefield wide"><span className="pr-tf-label">Artist (whole video — not the uploader)</span>
+    <label className="pr-timefield wide"><span className="pr-tf-label">Artist for this video</span>
       <input type="text" list={id} aria-label="Artist" data-testid="artist-input" value={v} maxLength={120} placeholder="e.g. Barry Harris" onChange={(e) => setV(e.target.value)} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setV(artist); e.currentTarget.blur(); } }} />
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setV(artist); } }} />
       <datalist id={id}>{hints.map((h) => <option key={h} value={h} />)}</datalist>
     </label>
   );

@@ -101,6 +101,7 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-panel { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px; padding: 14px; }
 .pr-panel-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
 .pr-passages-head { flex-wrap: nowrap; gap: 2px; }
+#pr-video-details .pr-timefield input { min-height: 44px; }
 .pr-passages-head h2, .pr-passages-head .pr-passages-toggle { flex: 1; min-width: 0; }
 .pr .pr-tags-toggle { min-height: 44px; padding-inline: 8px; background: transparent; border-color: transparent; color: var(--ink2); }
 .pr .pr-tags-toggle[aria-expanded=true], .pr .pr-tags-toggle:hover { background: var(--field-soft); color: var(--ink); }

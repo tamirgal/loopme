@@ -127,12 +127,9 @@ def connect(page, reconnect=False, conflict=False):
         ["player@example.test", ""] if reconnect else [None, "select_account"])
     if not reconnect:
         page.get_by_role("button", name="Connect library").click()
-    status = "Review edits" if conflict else "Synced with Google Drive"
-    try:
-        expect(page.get_by_role("dialog").get_by_text(status, exact=True)).to_be_visible()
-    except AssertionError:
-        raise AssertionError(page.locator("body").inner_text()[:1800])
-    close_settings(page)
+    expect(page.locator(".drive-indicator")).to_have_text("Review edits" if conflict else "Synced")
+    if page.get_by_role("dialog", name="Google Drive sync").is_visible():
+        close_settings(page)
 
 
 def create_practice_list(page, url, name):
@@ -240,6 +237,35 @@ def run(browser, url, trial=False):
         expect(phone.locator("[data-row]")).to_have_count(1)
         settings(phone)
         check_dropdown(phone, phone.locator(".drive-indicator"))
+        # A suspended tab may keep the sync lock. The foreground tab must remain usable.
+        phone.evaluate("""async () => {
+            const key = Object.keys(localStorage).find(k => k.endsWith(':drive-event'));
+            await new Promise(held => navigator.locks.request(key, () => new Promise(release => {
+                window.releaseSyncLock = release;
+                held();
+            })));
+        }""")
+        sync_now = phone.get_by_role("button", name="Sync now")
+        sync_now.click()
+        expect(phone.get_by_role("alert")).to_contain_text("Another LoopMe tab")
+        phone.evaluate("window.releaseSyncLock()")
+        # Hold one Drive request until its deadline, then retry normally.
+        phone.evaluate("""() => {
+            const fetch = window.fetch.bind(window);
+            const timeout = AbortSignal.timeout.bind(AbortSignal);
+            AbortSignal.timeout = ms => timeout(Math.min(ms, 500));
+            window.fetch = (url, init) => {
+                if (!String(url).includes('googleapis.com/drive/')) return fetch(url, init);
+                window.fetch = fetch;
+                AbortSignal.timeout = timeout;
+                return new Promise((_, reject) => init.signal.addEventListener(
+                    'abort', () => reject(init.signal.reason), {once: true}));
+            };
+        }""")
+        sync_now.click()
+        expect(phone.get_by_role("alert")).to_contain_text("too long to respond")
+        sync_now.click()
+        expect(phone.locator(".drive-indicator")).to_have_text("Synced")
         preference = phone.get_by_role("checkbox", name="Reconnect automatically on this device")
         expect(preference).not_to_be_checked()
         preference.click()
@@ -287,7 +313,9 @@ def run(browser, url, trial=False):
         expect(phone.get_by_role("dialog")).to_have_count(0)
         notice = phone.get_by_text("Drive couldn’t reconnect automatically.", exact=True)
         expect(notice).to_be_in_viewport()
+        attempts = phone.evaluate("window.googleAttempts")
         phone.get_by_role("button", name="Open sync settings").click()
+        assert phone.evaluate("window.googleAttempts") == attempts
         phone.get_by_role("button", name="Reconnect Google Drive").click()
         expect(phone.locator(".drive-indicator")).to_have_text("Synced")
         assert phone.evaluate("window.lastGoogleRequest") == ["player@example.test", ""]

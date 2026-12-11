@@ -60,12 +60,14 @@ export function loadGoogle() {
   return loading;
 }
 export function authorize(linkedEmail?: string, quiet = false) {
+  let timeout: number;
   return new Promise<Token>((resolve, reject) => {
     const api = oauth();
     if (!api) {
       reject(new Error('Google sign-in is unavailable.'));
       return;
     }
+    timeout = window.setTimeout(() => reject(new Error('Google sign-in timed out. Tap reconnect to try again.')), 120000);
     api
       .initTokenClient({
         client_id: clientId,
@@ -79,7 +81,7 @@ export function authorize(linkedEmail?: string, quiet = false) {
         error_callback: () => reject(new Error('Google sign-in was closed or blocked.')),
       })
       .requestAccessToken({ prompt: quiet ? 'none' : linkedEmail ? '' : 'select_account' });
-  });
+  }).finally(() => window.clearTimeout(timeout));
 }
 
 export class DriveError extends Error {
@@ -364,7 +366,7 @@ export class GoogleDrive implements Transport {
   private async request(url: string, init: RequestInit = {}) {
     const response = await fetch(url, {
       ...init,
-      signal: this.signal,
+      signal: AbortSignal.any([this.signal, AbortSignal.timeout(60000)]),
       headers: { ...init.headers, Authorization: 'Bearer ' + this.token },
     });
     if (response.ok) return response;

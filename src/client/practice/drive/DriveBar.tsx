@@ -191,7 +191,11 @@ export function DriveBar({
         });
       };
       if (navigator.locks)
-        await navigator.locks.request(tabKey, { signal: current.controller.signal }, run);
+        await navigator.locks.request(tabKey, { ifAvailable: true }, async (lock) => {
+          if (!lock) throw new Error('Another LoopMe tab is syncing. Close it or try again shortly.');
+          current.controller.signal.throwIfAborted();
+          await run();
+        });
       else await run();
       if (session.current === current) {
         setMessage('');
@@ -206,7 +210,9 @@ export function DriveBar({
           Date.now() +
           Math.min(120000, 2000 * 2 ** Math.min(++failures.current, 6)) *
             (0.8 + Math.random() * 0.4);
-        setMessage((e as Error).message);
+        setMessage(e instanceof DOMException && e.name === 'TimeoutError'
+          ? 'Google Drive took too long to respond. Your changes are saved on this device. Retry with Sync now.'
+          : (e as Error).message);
       }
     } finally {
       running.current = false;
@@ -325,7 +331,7 @@ export function DriveBar({
       await sync();
       const saved = binding.current;
       if (
-        cancelled || session.current || signing.current || running.current || !clientId ||
+        cancelled || panel.current?.open || session.current || signing.current || running.current || !clientId ||
         document.hidden || !navigator.onLine || !saved?.enabled || !saved.reconnectOnOpen
       ) return;
       // A real click can authorize a popup that a background poll could not open.

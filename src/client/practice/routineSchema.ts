@@ -11,6 +11,7 @@ export const ruleSchema = z.union([
 export const routineItemSchema = z
   .object({
     key: z.string().min(1),
+    skipped: z.literal(true).optional(),
     name: z.string(),
     speed: speedSchema.optional(),
     rule: ruleSchema.optional(),

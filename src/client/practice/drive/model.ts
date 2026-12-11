@@ -9,6 +9,7 @@ export const isListEntity = (id: string) => id.startsWith('@list:');
 type Field =
   | 'listSpeed'
   | 'starred'
+  | 'loopSkip'
   | 'loopSpeed'
   | 'listName'
   | 'listRule'
@@ -39,6 +40,7 @@ const pathSchema = z.tuple(
     z.enum([
       'listSpeed',
       'starred',
+      'loopSkip',
       'loopSpeed',
       'listEntry',
       'listName',
@@ -84,6 +86,7 @@ export function editFileKind(key: string) {
   const [entity, , field] = pathOf(key);
   if (field === 'listSpeed' || field === 'loopSpeed') return 'speed-edits';
   if (field === 'starred') return 'star-edits';
+  if (field === 'loopSkip') return 'skip-edits';
   if (field === 'lastOpenedAt') return 'activity-edits';
   return isListEntity(entity) ? 'list-edits' : 'edits';
 }
@@ -99,10 +102,11 @@ export function validateBatch(raw: unknown): Batch {
     let valid =
       (isListEntity(p[0])
         ? item === null &&
-          ['present', 'loopSpeed', 'listSpeed', 'listName', 'listRule', 'listItems', 'listEntry'].includes(field)
+          ['present', 'loopSkip', 'loopSpeed', 'listSpeed', 'listName', 'listRule', 'listItems', 'listEntry'].includes(field)
         : (item === null ? videoFields : itemFields).includes(field)) &&
-      p.length === (field === 'tag' || field === 'loopSpeed' || field === 'listEntry' ? 4 : 3);
-    if (field === 'listSpeed' || field === 'loopSpeed')
+      p.length === (field === 'tag' || field === 'loopSkip' || field === 'loopSpeed' || field === 'listEntry' ? 4 : 3);
+    if (field === 'loopSkip') valid &&= !!tag && typeof value === 'boolean';
+    else if (field === 'listSpeed' || field === 'loopSpeed')
       valid &&= (field !== 'loopSpeed' || !!tag) && (value === false || (typeof value === 'number' && speedSchema.safeParse(value / 100).success));
     else if (field === 'listRule')
       valid &&= typeof value === 'string' && ruleSchema.safeParse(JSON.parse(value)).success;
@@ -162,7 +166,8 @@ export function project(b: Backup): Projection {
     const entity = listEntity(list.id);
     fields.set(keyOf(entity, null, 'present'), true);
     if (list.speed !== undefined) fields.set(keyOf(entity, null, 'listSpeed'), list.speed * 100);
-    for (const { speed, ...item } of list.items) {
+    for (const { speed, skipped, ...item } of list.items) {
+      if (skipped) fields.set(keyOf(entity, null, 'loopSkip', item.key), true);
       if (speed !== undefined) fields.set(keyOf(entity, null, 'loopSpeed', item.key), speed * 100);
       fields.set(
         keyOf(entity, null, 'listEntry', item.key),
@@ -190,7 +195,7 @@ export function makeBatch(
     if (same(value, before.get(key))) continue;
     const [video, item, field] = pathOf(key);
     const present = keyOf(video, item, 'present');
-    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed' && field !== 'starred')
+    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed' && field !== 'loopSkip' && field !== 'starred')
       continue;
     if (field === 'lastOpenedAt') {
       // A visit neither restores a deleted video nor supersedes a newer visit.
@@ -292,6 +297,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
     if (field === 'listEntry' && typeof value === 'string' && t) {
       const entries = listEntries.get(v) ?? new Map();
       const item = routineItemSchema.parse(JSON.parse(value));
+      if (chosen.get(keyOf(v, null, 'loopSkip', t))) item.skipped = true;
       const speed = chosen.get(keyOf(v, null, 'loopSpeed', t));
       if (typeof speed === 'number') item.speed = speed / 100;
       entries.set(t, item);
@@ -392,6 +398,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
         ' · ' +
         ({
           listSpeed: 'list speed',
+          loopSkip: 'skip ' + (listEntries.get(v)?.get(pathOf(c.key)[3] ?? '')?.name ?? 'loop'),
           loopSpeed: 'speed for ' + (listEntries.get(v)?.get(pathOf(c.key)[3] ?? '')?.name ?? 'loop'),
           listName: 'name',
           listRule: 'advance rule',

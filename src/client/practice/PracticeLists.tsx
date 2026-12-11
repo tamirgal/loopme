@@ -22,21 +22,24 @@ import './routines.css';
 type Editor = { kind: 'delete' } | { kind: 'rename' } | { kind: 'name' } | { kind: 'add' } | { kind: 'rule'; key?: string };
 function RuleForm({
   value,
+  skipped,
   fallback,
   commit,
   close,
 }: {
   value?: Rule;
+  skipped?: boolean;
   fallback?: Rule;
-  commit: (rule?: Rule) => void;
+  commit: (rule?: Rule, skipped?: boolean) => void;
   close: () => void;
 }) {
-  const [mode, setMode] = useState<Rule['mode'] | 'inherit'>(value?.mode ?? 'inherit');
+  const [mode, setMode] = useState<Rule['mode'] | 'inherit' | 'skip'>(skipped ? 'skip' : value?.mode ?? 'inherit');
   const [n, setN] = useState(value && 'count' in value ? String(value.count) : '3');
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (mode === 'skip') { commit(value, true); return; }
         commit(
           mode === 'inherit'
             ? undefined
@@ -47,15 +50,18 @@ function RuleForm({
       }}
     >
       <label>
-        Advance to the next loop
+        {fallback ? 'Loop playback' : 'Advance to the next loop'}
         <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
           {fallback && <option value="inherit">Use list default · {ruleLabel(fallback)}</option>}
           <option value="once">Play once</option>
           <option value="passes">After a number of passes</option>
           <option value="minutes">After a practice duration</option>
-          <option value="manual">When I tap Next</option>
+          <option value="manual">Manual</option>
+          {fallback && <option value="skip">Skip</option>}
         </select>
       </label>
+      {mode === 'manual' && <p>Repeat this loop until you advance.</p>}
+      {mode === 'skip' && <p>Keep this loop in the list and pass over it during practice.</p>}
       {(mode === 'minutes' || mode === 'passes') && (
         <label>
           {mode === 'minutes' ? 'Minutes of playing time' : 'Total passes'}
@@ -90,6 +96,8 @@ export function PracticeLists({ route }: { route: string }) {
     [error, setError] = useState('');
   const [editor, setEditor] = useState<Editor | null>(null),
     [editing, setEditing] = useState(false);
+  const [editingQueue, setEditingQueue] = useState(false);
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [search, setSearch] = useState(''),
     [selected, setSelected] = useState<string[]>([]);
   const [run, setRun] = useState<{ steps: Step[]; initial: number } | null>(null),
@@ -187,7 +195,7 @@ export function PracticeLists({ route }: { route: string }) {
     appendItems(list, entries.map(({ key, name }) => ({ key, name })));
   function start(from?: string | null) {
     if (!list) return;
-    const steps = list.items.flatMap((item) => {
+    const steps = playableItems.flatMap((item) => {
       const loop = byKey.get(item.key);
       return loop ? [{ loop, rule: item.rule ?? list.rule }] : [];
     });
@@ -200,6 +208,7 @@ export function PracticeLists({ route }: { route: string }) {
       metronome.videoStarted();
       engine.audition(first.videoId, first.startMs, true);
       setEditing(false);
+      setEditingQueue(false);
       setFinished(false);
       setRun({ steps, initial });
     }
@@ -262,8 +271,17 @@ export function PracticeLists({ route }: { route: string }) {
     setSelected([]);
     setEditor({ kind: 'add' });
   };
-  const hasLoops = list?.items.some((x) => byKey.has(x.key)),
-    resumeLoop = resume && list?.items.some((x) => x.key === resume) ? byKey.get(resume) : undefined;
+  const queueItems = (list?.items ?? []).filter(item => !removed.has(item.key));
+  const itemsByKey = new Map(list?.items.map(item => [item.key, item]));
+  const displayedItems = run
+    ? run.steps.filter(step => !removed.has(step.loop.key)).map(step => ({
+        ...itemsByKey.get(step.loop.key),
+        key: step.loop.key, name: step.loop.name, rule: step.rule,
+      }))
+    : editing ? list?.items ?? [] : queueItems;
+  const playableItems = queueItems.filter(item => !item.skipped && byKey.has(item.key));
+  const hasLoops = playableItems.length > 0,
+    resumeLoop = resume && playableItems.some((x) => x.key === resume) ? byKey.get(resume) : undefined;
   const activeItem = editor?.kind === 'rule' ? list?.items.find((i) => i.key === editor.key) : undefined;
   return (
     <main className="pr routine-page" {...theme}>
@@ -310,7 +328,7 @@ export function PracticeLists({ route }: { route: string }) {
         ) : (
           <>
             <p className="routine-meta">
-              {list.items.length} {list.items.length === 1 ? 'loop' : 'loops'} · {videoSession ? 'Video practice' : shared
+              {displayedItems.length} {displayedItems.length === 1 ? 'loop' : 'loops'} · {videoSession ? 'Video practice' : shared
                 ? videoCount + (videoCount === 1 ? ' video' : ' videos')
                 : ruleLabel(list.rule) + ' by default'}
             </p>
@@ -321,18 +339,21 @@ export function PracticeLists({ route }: { route: string }) {
                 </div>
                 {run ? (
                   <RoutinePlayer
-                    speedFor={key => list.items.find(item => item.key === key)?.speed ?? list.speed ?? 1}
+                    speedFor={key => itemsByKey.get(key)?.speed ?? list.speed ?? 1}
                     speedControls={speedControls}
                     videoSizeControl={<CompactVideoButton {...videoSize} />}
                     engine={engine}
                     steps={run.steps}
                     initial={run.initial}
+                    removed={removed}
                     onPlayback={shared ? undefined : videoId => {
                       void practiceApi.recordPlayback(videoId).catch(e => setError(e.message));
                     }}
                     onPosition={remember}
                     onEnd={(done) => {
                       setRun(null);
+                      setEditingQueue(false);
+                      setRemoved(new Set());
                       setFinished(done);
                       if (done) remember(null);
                     }}
@@ -364,10 +385,22 @@ export function PracticeLists({ route }: { route: string }) {
               <div className="routine-order">
                 <div className="routine-head">
                   <h2>Practice order</h2>
-                  {!shared && !run && (
-                    <button onClick={() => setEditing(!editing)}>{editing ? 'Done' : videoSession ? 'Edit queue' : 'Edit list'}</button>
-                  )}
+                  <div className="routine-order-actions">
+                    {(!videoSession || run) && !editing && (
+                      <button aria-pressed={editingQueue} onClick={() => setEditingQueue(!editingQueue)}>
+                        {editingQueue ? 'Done' : 'Edit queue'}
+                      </button>
+                    )}
+                    {!shared && !run && !editingQueue && (
+                      <button onClick={() => setEditing(!editing)}>{editing ? 'Done' : videoSession ? 'Edit queue' : 'Edit list'}</button>
+                    )}
+                  </div>
                 </div>
+                {editingQueue && <p className="routine-remove-help">Remove loops from this practice session only.</p>}
+                {!run && !editing && removed.size > 0 && <button onClick={() => setRemoved(new Set())}>Restore full queue</button>}
+                {!run && queueItems.length > 0 && queueItems.every(item => item.skipped) &&
+                  <p>All loops are set to Skip. Choose a playback rule for a loop to practice it.</p>}
+                {!run && !editing && list.items.length > 0 && !queueItems.length && <p>No loops in this session.</p>}
                 {!list.items.length && (videoSession
                   ? <p>No loops in this queue. <a href={'#/video/' + id}>Return to video</a></p>
                   : <p>Add a saved loop to start this list.</p>)}
@@ -376,10 +409,10 @@ export function PracticeLists({ route }: { route: string }) {
                   <button onClick={() => setEditor({ kind: 'delete' })}><PracticeActionIcon name="trash" /> Delete list</button>
                 </div>}
                 {editing && list.items.length > 0 && <p className="routine-remove-help">
-                  Use − to remove a loop from this {videoSession ? 'queue' : 'list'} only.
+                  {videoSession ? 'Remove loops from this practice session only.' : 'Use − to remove a loop from this list only.'}
                 </p>}
                 <ol className="routine-queue">
-                  {list.items.map((item, index) => {
+                  {displayedItems.map((item, index) => {
                     const loop = byKey.get(item.key),
                       name = loop?.name ?? item.name;
                     function move(delta: number) {
@@ -407,10 +440,16 @@ export function PracticeLists({ route }: { route: string }) {
                           </small>
                         </div>
                         {!run && loop && loopSpeedControl(item, 'Speed for ' + name)}
-                        {editing ? (
+                        {editingQueue ? (
+                          <button title={'Remove ' + name + ' from session'}
+                            aria-label={'Remove ' + name + ' from session'}
+                            onClick={() => setRemoved(previous => new Set(previous).add(item.key))}>
+                            Remove
+                          </button>
+                        ) : editing ? (
                           <div className="routine-tools">
                             {loop && !item.source && !videoSession && <a className="routine-icon" aria-label={'Edit loop: ' + name} title={'Edit loop: ' + name} href={'#/video/' + loop.videoId + '?edit=' + encodeURIComponent(loop.loopId)}><PracticeActionIcon name="edit" /></a>}
-                            <button onClick={() => setEditor({ kind: 'rule', key: item.key })} aria-label={'Edit advance rule for ' + name}>{ruleLabel(item.rule ?? list.rule)}</button>
+                            <button onClick={() => setEditor({ kind: 'rule', key: item.key })} aria-label={'Edit advance rule for ' + name}>{item.skipped ? 'Skip' : ruleLabel(item.rule ?? list.rule)}</button>
                             <button
                               className="routine-icon" title={'Move ' + name + ' up'} aria-label={'Move ' + name + ' up'}
                               disabled={index === 0}
@@ -426,7 +465,7 @@ export function PracticeLists({ route }: { route: string }) {
                               <PracticeActionIcon name="down" />
                             </button>
                             <button
-                              className="routine-icon"
+                              className={videoSession ? undefined : "routine-icon"}
                               title={'Remove ' + name + (videoSession ? ' from queue' : ' from list')}
                               aria-label={'Remove ' + name + (videoSession ? ' from queue' : ' from list')}
                               onClick={() =>
@@ -435,18 +474,18 @@ export function PracticeLists({ route }: { route: string }) {
                                 })
                               }
                             >
-                              <PracticeActionIcon name="remove" />
+                              {videoSession ? 'Remove' : <PracticeActionIcon name="remove" />}
                             </button>
                           </div>
                         ) : run || shared ? (
-                          <small>{ruleLabel(item.rule ?? list.rule)}</small>
+                          <small>{item.skipped ? 'Skip' : ruleLabel(item.rule ?? list.rule)}</small>
                         ) : (
                           <button
                             className="routine-rule"
                             aria-label={'Advance rule for ' + name}
                             onClick={() => setEditor({ kind: 'rule', key: item.key })}
                           >
-                            {ruleLabel(item.rule ?? list.rule)}
+                            {item.skipped ? 'Skip' : ruleLabel(item.rule ?? list.rule)}
                           </button>
                         )}
                       </li>
@@ -523,15 +562,20 @@ export function PracticeLists({ route }: { route: string }) {
             ) : editor.kind === 'rule' && list ? (
               <RuleForm
                 value={activeItem ? activeItem.rule : list.rule}
+                skipped={activeItem?.skipped}
                 fallback={activeItem ? list.rule : undefined}
                 close={() => setEditor(null)}
-                commit={(rule) =>
+                commit={(rule, skipped) =>
                   void write(id, (r) => {
                     if (!editor.key) {
                       if (rule) r.rule = rule;
                     } else {
                       const item = r.items.find((x) => x.key === editor.key);
-                      if (item) item.rule = rule;
+                      if (item) {
+                        item.rule = rule;
+                        if (skipped) item.skipped = true;
+                        else delete item.skipped;
+                      }
                     }
                   })
                 }

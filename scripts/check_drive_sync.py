@@ -587,6 +587,13 @@ def run(browser, url, trial=False, benchmark=False):
         expect(phone.get_by_label("This loop", exact=True)).to_have_value("0.5", timeout=35000)
         phone.get_by_label("This loop", exact=True).select_option("")
         expect(laptop.get_by_label("This loop", exact=True)).to_have_value("", timeout=35000)
+        for page in [laptop, phone]:
+            page.get_by_role("button", name="End practice").click()
+        laptop.get_by_role("button", name=re.compile("^Advance rule for ")).first.click()
+        dialog = laptop.get_by_role("dialog")
+        dialog.get_by_role("combobox").select_option("skip")
+        dialog.get_by_role("button", name="Save", exact=True).click()
+        expect(phone.get_by_role("button", name=re.compile("^Advance rule for ")).first).to_have_text("Skip", timeout=35000)
         # A foreground Home page follows practice on the other device, in both directions.
         for player, observer, video_id in [(phone, laptop, "bbbbbbbbbbb"), (laptop, phone, "aaaaaaaaaaa")]:
             observer.goto(url + "#/")

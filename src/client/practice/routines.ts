@@ -4,7 +4,7 @@ export { readLists, changeList } from './api';
 export function ruleLabel(rule: Rule) {
   switch (rule.mode) {
     case 'manual':
-      return 'Until Next';
+      return 'Manual';
     case 'once':
       return 'Once';
     case 'minutes':

@@ -7,7 +7,7 @@ import { decodeShareBytes, encodeShareBytes } from './shareLink';
 import { ruleSchema as rule, speedSchema } from './routineSchema';
 const passage = z.object({
   name: z.string().min(1), videoId: z.string().regex(/^[\w-]{11}$/), videoTitle: z.string(),
-  startMs: z.int().nonnegative(), endMs: z.int().positive(), rule: rule.optional(), speed: speedSchema.optional(),
+  startMs: z.int().nonnegative(), endMs: z.int().positive(), skipped: z.literal(true).optional(), rule: rule.optional(), speed: speedSchema.optional(),
 }).refine(p => p.endMs > p.startMs);
 const snapshot = z.object({ name: z.string().trim().min(1).max(80), speed: speedSchema.optional(), rule, passages: z.array(passage).min(1) });
 const prefix = '#/assignment/';
@@ -18,7 +18,7 @@ export async function routineLink(list: Routine, entries: Map<string, LibraryEnt
     const loop = entries.get(item.key);
     if (!loop || loop.endMs === null) throw new Error('Remove unavailable loops before sharing this list.');
     const { videoId, videoTitle, name, startMs, endMs } = loop;
-    return { videoId, videoTitle, name, startMs, endMs, speed: item.speed, rule: item.rule };
+    return { videoId, videoTitle, name, startMs, endMs, skipped: item.skipped, speed: item.speed, rule: item.rule };
   });
   const data = snapshot.parse({ name: list.name, speed: list.speed, rule: list.rule, passages });
   const { deflated, payload } = await encodeShareBytes(encode(data, { ignoreUndefined: true }), sizeMessage);
@@ -36,7 +36,7 @@ export async function readRoutineLink(route: string): Promise<Routine> {
   const hash = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
   const id = 'shared-' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   return { id, name: data.name, speed: data.speed, rule: data.rule, items: data.passages.map((p, i) => ({
-    key: id + ':' + i, name: p.name, speed: p.speed, rule: p.rule,
+    key: id + ':' + i, name: p.name, skipped: p.skipped, speed: p.speed, rule: p.rule,
     source: { videoId: p.videoId, videoTitle: p.videoTitle, startMs: p.startMs, endMs: p.endMs },
   })) };
 }

@@ -42,9 +42,12 @@ function setup(rule: Rule, speedFor?: (key: string) => number) {
     rule,
     loop: { name: id, key: id, videoId: id, startMs: 1000, endMs: 3000 } as LibraryEntry,
   }));
-  render(
-    <RoutinePlayer speedFor={speedFor} engine={engine} steps={steps} initial={0} onPosition={() => {}} onEnd={() => {}} />,
-  );
+  const onEnd = vi.fn();
+  const player = (removed?: ReadonlySet<string>) =>
+    <RoutinePlayer speedFor={speedFor} engine={engine} steps={steps} initial={0}
+      removed={removed} onPosition={() => {}} onEnd={onEnd} />;
+  const view = render(player());
+  const remove = (key: string) => view.rerender(player(new Set([key])));
   const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
   function play(active: boolean) {
     state = active ? 1 : 2;
@@ -56,7 +59,7 @@ function setup(rule: Rule, speedFor?: (key: string) => number) {
     time = 3100;
     wait(120);
   }
-  return { engine, adapter, pass, wait, play };
+  return { engine, adapter, pass, wait, play, remove, onEnd };
 }
 describe('routine playback', () => {
   it('advances on the first boundary for a single pass', () => {
@@ -78,12 +81,27 @@ describe('routine playback', () => {
     t.pass();
     expect(t.engine.audition).toHaveBeenCalledTimes(1);
   });
-  it('repeats indefinitely until Next in manual mode', () => {
+  it('preserves the current pass when removing a later loop and bypasses it on advance', () => {
+    const t = setup({ mode: 'passes', count: 2 });
+    t.pass();
+    t.remove('second');
+    expect(screen.getByText('Pass 2 of 2')).toBeTruthy();
+    t.pass();
+    expect(t.onEnd).toHaveBeenCalledWith(true);
+    expect(t.engine.audition).not.toHaveBeenCalled();
+  });
+  it('continues with the next loop when the current loop is removed', () => {
+    const t = setup({ mode: 'manual' });
+    t.remove('first');
+    expect(t.engine.audition).toHaveBeenCalledWith('second', 1000, true);
+    expect(screen.getByRole('heading', { name: 'second' })).toBeTruthy();
+  });
+  it('repeats indefinitely until skipped in manual mode', () => {
     const t = setup({ mode: 'manual' });
     t.pass();
     t.pass();
     expect(t.engine.audition).not.toHaveBeenCalled();
-    act(() => screen.getByRole('button', { name: 'Next →' }).click());
+    act(() => screen.getByRole('button', { name: 'Skip' }).click());
     expect(t.engine.audition).toHaveBeenCalledTimes(1);
   });
   it('excludes time spent paused from a timed step', () => {

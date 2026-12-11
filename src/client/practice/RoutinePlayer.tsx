@@ -14,6 +14,7 @@ export function RoutinePlayer({
   engine,
   steps,
   initial,
+  removed,
   videoSizeControl,
   speedFor,
   speedControls,
@@ -24,6 +25,7 @@ export function RoutinePlayer({
   engine: LibraryEngine;
   steps: Step[];
   initial: number;
+  removed?: ReadonlySet<string>;
   videoSizeControl?: ReactNode;
   speedFor?: (key: string) => number;
   speedControls?: (key: string) => ReactNode;
@@ -32,6 +34,8 @@ export function RoutinePlayer({
   onEnd: (complete: boolean) => void;
 }) {
   const adapter = useRef<PlayerAdapter | null>(null);
+  const excluded = useRef(removed);
+  excluded.current = removed;
   const current = useRef(initial);
   const [index, setIndex] = useState(initial);
   const [status, setStatus] = useState('Loading player…');
@@ -66,6 +70,7 @@ export function RoutinePlayer({
       landed: false,
       generation: clock.current.generation + 1,
     };
+    while (i < steps.length && excluded.current?.has(steps[i].loop.key)) i++;
     if (i >= steps.length) {
       engine.halt();
       callbacks.current.onEnd(true);
@@ -152,12 +157,17 @@ export function RoutinePlayer({
     };
   }, [engine, initial, steps]);
   const { loop, rule } = steps[index];
+  useEffect(() => {
+    if (removed?.has(steps[current.current].loop.key)) enter(current.current + 1);
+  }, [removed]);
+  const visibleSteps = steps.filter(step => !removed?.has(step.loop.key));
+  const visibleIndex = visibleSteps.findIndex(step => step.loop.key === loop.key);
   const requestedSpeed = speedFor?.(loop.key) ?? 1;
   useEffect(applySpeed, [requestedSpeed, index]);
   return (
     <section className="routine-session">
       <small>
-        Loop {index + 1} of {steps.length} · {ruleLabel(rule)}
+        Loop {visibleIndex + 1} of {visibleSteps.length} · {ruleLabel(rule)}
       </small>
       <h2>{loop.name}</h2>
       <p>{(loop.channel || loop.artist) && <><VideoCredits {...loop} /> · </>}{loop.videoTitle || loop.videoId}</p>
@@ -185,13 +195,13 @@ export function RoutinePlayer({
         >
           {playing ? 'Pause' : 'Play'}
         </button>
-        <button onClick={() => enter(index + 1)}>Next →</button>
+        <button onClick={() => enter(index + 1)}>Skip</button>
         <button onClick={() => callbacks.current.onEnd(false)}>End practice</button>
         {videoSizeControl}
       </div>
       {speedControls?.(loop.key)}
       {fallbackSpeed !== null && <small role="status">This video supports {fallbackSpeed}× as the closest speed.</small>}
-      <small>Up next · {steps[index + 1]?.loop.name ?? 'End of routine'}</small>
+      <small>Up next · {visibleSteps[visibleIndex + 1]?.loop.name ?? 'End of routine'}</small>
     </section>
   );
 }

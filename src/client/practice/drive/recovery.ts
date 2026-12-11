@@ -124,7 +124,7 @@ export function planRecovery(
         l.name,
         ruleLabel(l.rule) + ' · ' + (l.speed ?? 1) + '×',
         ...l.items.map(
-          (item, i) => i + 1 + '. ' + item.name + (item.rule ? ' · ' + ruleLabel(item.rule) : ''),
+          (item, i) => i + 1 + '. ' + item.name + (item.skipped ? ' · Skip' : item.rule ? ' · ' + ruleLabel(item.rule) : ''),
         ),
       ].join('\n');
     let copyId = list.id + '~shared';

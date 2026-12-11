@@ -342,3 +342,10 @@
   .routine-queue .routine-loop-speed { grid-column: 2; justify-self: start; }
   .routine-queue li:has(.routine-loop-speed) .routine-tools { grid-column: 2 / -1; padding: 0; }
 }
+
+.routine-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}

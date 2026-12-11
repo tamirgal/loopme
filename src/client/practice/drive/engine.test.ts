@@ -795,6 +795,7 @@ describe('practice lists across Drive clients', () => {
       });
       await b.edit((l) => {
         l.lists![0].rule = { mode: 'manual' };
+        l.lists![0].items[0].skipped = true;
         l.lists![0].items[0].speed = 0.5;
         l.lists![0].items[0].rule = { mode: 'passes', count: 5 };
       });
@@ -804,6 +805,7 @@ describe('practice lists across Drive clients', () => {
       await c.sync();
       const result = (await c.read()).lists![0];
       expect(result.speed).toBe(0.75);
+      expect(result.items[1].skipped).toBe(true);
       expect(result.items[1].speed).toBe(0.5);
       expect(result.name).toBe('Daily');
       expect(result.rule.mode).toBe('manual');

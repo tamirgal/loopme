@@ -14,7 +14,7 @@ import {
 
 const ROOT = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
-const editKinds = new Set(['edits', 'list-edits', 'activity-edits', 'speed-edits', 'star-edits']);
+const editKinds = new Set(['edits', 'list-edits', 'activity-edits', 'speed-edits', 'skip-edits', 'star-edits']);
 const inventoryKinds = [...editKinds, 'checkpoint', 'edit-pack'];
 const scope = 'https://www.googleapis.com/auth/drive.file';
 export const clientId: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';

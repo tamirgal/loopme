@@ -221,8 +221,36 @@ def check_player_privacy(browser, base):
         page.get_by_role("button", name="End practice").click()
         page.get_by_role("link", name="My lists").click()
         page.get_by_role("button", name="Player check").click()
+        for width in [320, 1280]:
+            page.set_viewport_size({"width": width, "height": 844})
+            for action in ["Edit queue", "Edit list"]:
+                button = page.get_by_role("button", name=action, exact=True).bounding_box()
+                assert button and 0 <= button["x"] and button["x"] + button["width"] <= width
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        rule = page.get_by_role("button", name="Advance rule for Loop 1")
+        for mode, label in [("skip", "Skip"), ("manual", "Manual")]:
+            rule.click()
+            dialog.get_by_role("combobox").select_option(mode)
+            dialog.get_by_role("button", name="Save", exact=True).click()
+            expect(rule).to_have_text(label)
+            if mode == "skip":
+                expect(page.get_by_role("button", name="Start practice")).to_be_disabled()
+                page.reload()
+                expect(rule).to_have_text("Skip")
         page.get_by_role("button", name="Start practice").click()
         expect(embed).to_have_attribute("data-embed-host", "https://www.youtube.com")
+        page.get_by_role("button", name="Edit queue").click()
+        page.get_by_role("button", name="Remove Loop 1 from session").click()
+        expect(page.locator(".routine-session")).to_have_count(0)
+        expect(page.locator(".routine-queue li")).to_have_count(1)
+        page.get_by_role("button", name="Edit queue").click()
+        page.get_by_role("button", name="Remove Loop 1 from session").click()
+        expect(page.get_by_role("button", name="Practice again")).to_be_disabled()
+        page.get_by_role("button", name="Restore full queue").click()
+        page.get_by_role("button", name="Practice again").click()
+        page.get_by_role("button", name="Skip").click()
+        page.reload()
+        expect(page.locator(".routine-queue li")).to_have_count(1)
 
 
 def check(browser, base, directory):

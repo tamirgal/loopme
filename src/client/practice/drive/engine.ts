@@ -192,6 +192,13 @@ export function replayOrder(downloads: Download[], applied: Set<string>): Downlo
   return ready;
 }
 const MAX_HISTORY_BYTES = 128 * 1024 * 1024;
+export interface SyncProgress {
+  label: string;
+  completed?: number;
+  total?: number;
+}
+type ReportProgress = (progress: SyncProgress) => void;
+
 export async function runSync(
   store: Store,
   drive: Transport,
@@ -199,15 +206,17 @@ export async function runSync(
   signal: AbortSignal,
   beforeApply?: () => Promise<void>,
   onApplied?: () => void,
+  report?: ReportProgress,
 ) {
   const guard = async () => {
     signal.throwIfAborted();
     return check(await store.state(), session);
   };
   const initial = await guard();
+  report?.({ label: 'Checking Drive for changes' });
   const files = await drive.list();
   const ledger = await drive.openLedger?.(files, initial.account.id, initial.known);
-  if (ledger) return syncLedger(store, ledger, session, signal, beforeApply, onApplied);
+  if (ledger) return syncLedger(store, ledger, session, signal, beforeApply, onApplied, report);
   if (initial.compact || initial.recovery)
     throw new Error('The compact Drive library is missing. Your local library is retained.');
   const listed = new Map(files.map((f) => [f.id, f]));
@@ -243,14 +252,16 @@ export async function runSync(
     }
   }
   const incoming: { file: RemoteFile; batch: Batch }[] = [];
-  for (const file of files) {
-    if (initial.known[file.id] || seed?.known[file.id]) continue;
+  const missing = files.filter((file) => !initial.known[file.id] && !seed?.known[file.id]);
+  for (const file of missing) {
+    report?.({ label: 'Downloading change files', completed: incoming.length, total: missing.length });
     if (file.size > MAX_BYTES) throw new Error('Drive change file exceeds the supported size.');
     signal.throwIfAborted();
     incoming.push({ file, batch: validateBatch(await drive.read(file.id)) });
   }
   // Compare against the persisted baseline inside the same transaction as applying remote changes.
   // This captures edits from all routes and tabs, including edits made during the download.
+  report?.({ label: 'Applying changes on this device' });
   await beforeApply?.();
   const changed = await store.update((old, local) => {
     signal.throwIfAborted();
@@ -285,10 +296,12 @@ export async function runSync(
     return { state: s, library, result: !!library };
   });
   if (changed) onApplied?.();
+  let uploaded = 0;
   for (;;) {
     const s = await guard(),
       next = s.pending[0];
     if (!next) break;
+    report?.({ label: 'Uploading change files', completed: uploaded, total: uploaded + s.pending.length });
     if (
       Object.keys(s.known).length >= 20000 ||
       historyBytes + new Blob([JSON.stringify(next.batch)]).size > MAX_HISTORY_BYTES
@@ -306,6 +319,7 @@ export async function runSync(
     });
     await guard();
     await drive.create(file, next.batch);
+    report?.({ label: 'Files uploaded · verifying with Drive', completed: uploaded + 1, total: uploaded + s.pending.length });
     // A confirmed push stays queued until observed by list/read. This also handles lost upload responses.
     const actual = await drive.read(file);
     if (!same(actual, next.batch)) throw new Error('Drive upload verification failed.');
@@ -319,7 +333,9 @@ export async function runSync(
       state.pending = state.pending.filter((p) => p.batch.id !== next.batch.id);
       return { state, result: null };
     });
+    uploaded++;
   }
+  report?.({ label: 'Finishing sync' });
   await store.update((old) => {
     const state = check(old, session);
     state.lastSync = Date.now();
@@ -337,12 +353,14 @@ export async function runSync(
         if (cut.length === count && cut.every((f) => state.known[f.id]?.checksum === f.checksum)) {
           const downloads: Download[] = [];
           for (const file of cut) {
+            report?.({ label: 'Checking files for a library checkpoint', completed: downloads.length, total: cut.length });
             signal.throwIfAborted();
             const batch = validateBatch(await drive.read(file.id));
             if (state.known[file.id].batch !== batch.id)
               throw new Error('Drive edit identity changed.');
             downloads.push({ file, batch });
           }
+          report?.({ label: 'Building library checkpoint' });
           const registers: Registers = {};
           const seen = new Set<string>();
           for (const { batch } of replayOrder(downloads, new Set())) {
@@ -372,11 +390,13 @@ export async function runSync(
 function emptyLibrary(): Backup {
   return { format: 'LoopMe', version: 1, videos: [], items: [] };
 }
-async function readConfirmed(ledger: Ledger, p: Published) {
+async function readConfirmed(ledger: Ledger, p: Published, report?: ReportProgress) {
+  report?.({ label: 'Reading Drive library' });
   const registers = await readBase(ledger, p.head);
   const seen = new Set(Object.values(registers).flatMap((c) => Object.keys(c)));
   let bytes = 0;
-  for (const entry of p.head.tail) {
+  for (const [index, entry] of p.head.tail.entries()) {
+    report?.({ label: 'Downloading change files', completed: index, total: p.head.tail.length });
     const text = await checkedRead(ledger, entry.ref);
     const size = new Blob([text]).size;
     bytes += size;
@@ -400,6 +420,7 @@ export async function syncLedger(
   signal: AbortSignal,
   beforeApply?: () => Promise<void>,
   onApplied?: () => void,
+  report?: ReportProgress,
 ) {
   const guard = async () => {
     signal.throwIfAborted();
@@ -420,7 +441,7 @@ export async function syncLedger(
     (initial.compact && initial.compact.generation !== h.generation) ||
     (!initial.compact && (Object.keys(initial.known).length || initial.pending.length))
   ) {
-    await readConfirmed(ledger, p);
+    await readConfirmed(ledger, p, report);
     await store.update((old) => {
       const s = check(old, session);
       s.recovery = { library: h.library, generation: h.generation };
@@ -431,8 +452,9 @@ export async function syncLedger(
   const confirmed =
     initial.compact?.revision === p.revision && !initial.pending.length
       ? initial.registers
-      : await readConfirmed(ledger, p);
+      : await readConfirmed(ledger, p, report);
   await beforeApply?.();
+  report?.({ label: 'Applying changes on this device' });
   const pending = await store.update((old, local) => {
     signal.throwIfAborted();
     const s = check(old, session);
@@ -450,10 +472,12 @@ export async function syncLedger(
   });
   if (pending.changed) onApplied?.();
   if (h.preparing && pending.entries.length) {
+    report?.({ label: 'Updating library checkpoint' });
     await rollover(ledger, p, confirmed, guard);
     throw new Error('Drive advanced. Retry to review your saved edits.');
   }
   if (pending.entries.length) {
+    report?.({ label: 'Preparing files for upload' });
     const reserved = new Map<string, string>();
     for (const entry of pending.entries) {
       const candidate = entry.file ?? (await ledger.reserve());
@@ -472,10 +496,12 @@ export async function syncLedger(
       pending.entries.map((e) => e.batch),
       guard,
       reserved,
+      (completed) => report?.({ label: 'Uploading change files', completed, total: pending.entries.length }),
     );
     const actual = await ledger.load();
     if (actual.head.generation !== h.generation) throw new Error('Drive advanced. Retry.');
-    for (const { batch } of pending.entries) {
+    for (const [index, { batch }] of pending.entries.entries()) {
+      report?.({ label: 'Verifying uploaded files', completed: index, total: pending.entries.length });
       const entry = actual.head.tail.find((e) => e.batch === batch.id);
       if (!entry || !same(JSON.parse(await checkedRead(ledger, entry.ref)), batch))
         throw new Error('Drive did not confirm the queued edit.');
@@ -491,6 +517,7 @@ export async function syncLedger(
     h.preparing ||
     (h.tail.length >= (ledger.rolloverInterval ?? CHECKPOINT_INTERVAL) && !initial.recoveryImport)
   ) {
+    report?.({ label: 'Updating library checkpoint' });
     await rollover(ledger, p, confirmed, guard);
     // Adopt through the same recovery gate if any local edits raced rollover.
     const next = await ledger.load();

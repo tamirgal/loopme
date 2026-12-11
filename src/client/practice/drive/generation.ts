@@ -187,11 +187,13 @@ export async function appendLedger(
   batches: Batch[],
   guard: () => Promise<unknown>,
   reserved: Map<string, string> = new Map(),
+  onProgress?: (completed: number) => void,
 ) {
   if (published.head.preparing) throw new Error('Drive checkpoint in progress. Retry sync.');
   const head = published.head,
     tail = [...head.tail];
-  for (const batch of batches) {
+  onProgress?.(0);
+  for (const [index, batch] of batches.entries()) {
     validateBatch(batch);
     const existing = tail.find((e) => e.batch === batch.id);
     if (existing) {
@@ -207,6 +209,7 @@ export async function appendLedger(
         throw new Error('Drive upload verification failed.');
       tail.push({ batch: batch.id, ref });
     }
+    onProgress?.(index + 1);
   }
   if (tail.length !== head.tail.length) {
     await guard();

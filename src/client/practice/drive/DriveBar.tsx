@@ -8,7 +8,7 @@ import { CloudMark, DriveContext } from './DriveControl';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { driveStore, exportBackup } from '../api';
 import { namespace } from '../../../shared/deployment';
-import { bind, resolveMany, type Decision, runSync, type SyncState } from './engine';
+import { bind, resolveMany, type Decision, runSync, type SyncProgress, type SyncState } from './engine';
 import { authorize, clientId, DriveError, GoogleDrive, loadGoogle } from './google';
 import { makeBatch, pathOf, project } from './model';
 
@@ -55,6 +55,7 @@ export function DriveBar({
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(0);
   const [autoReconnectFailed, setAutoReconnectFailed] = useState(false);
+  const [progress, setProgress] = useState<SyncProgress>();
   const [online, setOnline] = useState(navigator.onLine);
   const returnTo = useRef('#/library');
   const session = useRef<Session | null>(null),
@@ -178,6 +179,7 @@ export function DriveBar({
     ) return;
     running.current = true;
     setBusy(true);
+    setProgress({ label: 'Starting sync' });
     try {
       const run = async () => {
         const flush = async () => {
@@ -188,7 +190,7 @@ export function DriveBar({
         await runSync(store, current.drive, current.id, current.controller.signal, flush, () => {
           window.dispatchEvent(new Event('loopme-drive-applied'));
           notify('applied');
-        });
+        }, setProgress);
       };
       if (navigator.locks)
         await navigator.locks.request(tabKey, { ifAvailable: true }, async (lock) => {
@@ -441,6 +443,7 @@ export function DriveBar({
         ? 'Review this device'
         : !active || message
           ? stage === 'connecting' ? 'Connecting' : 'Sync paused'
+          : busy ? 'Syncing'
           : conflicts
             ? 'Review edits'
             : pending
@@ -643,6 +646,13 @@ export function DriveBar({
               >
                 Review local changes
               </button>
+            )}
+            {active && busy && progress && (
+              <label className="drive-progress">
+                <span>{progress.label}</span>
+                {progress.total !== undefined && <span>{progress.completed} of {progress.total}</span>}
+                <progress value={progress.completed} max={progress.total} />
+              </label>
             )}
             {active && !state?.recovery && (
               <button

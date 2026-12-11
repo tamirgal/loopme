@@ -117,7 +117,7 @@ def close_settings(page):
     page.get_by_role("button", name="Close sync settings").click()
 
 
-def connect(page, reconnect=False, conflict=False):
+def connect(page, reconnect=False, conflict=False, check_download=False):
     if reconnect:
         settings(page)
     else:
@@ -125,8 +125,26 @@ def connect(page, reconnect=False, conflict=False):
     page.get_by_role("button", name="Reconnect Google Drive" if reconnect else "Connect Google Drive").click()
     assert page.evaluate("window.lastGoogleRequest") == (
         ["player@example.test", ""] if reconnect else [None, "select_account"])
+    if check_download:
+        page.evaluate("""() => {
+            const fetch = window.fetch.bind(window);
+            window.fetch = async (url, init) => {
+                if (String(url).includes('alt=media')) {
+                    window.fetch = fetch;
+                    await new Promise(resolve => { window.resumeDownload = resolve; });
+                }
+                return fetch(url, init);
+            };
+        }""")
     if not reconnect:
         page.get_by_role("button", name="Connect library").click()
+    if check_download:
+        bar = page.get_by_role("progressbar", name="Downloading change files", exact=False)
+        expect(bar).to_be_visible()
+        expect(bar).to_have_attribute("value", "0")
+        expect(bar).to_have_attribute("max", "1")
+        expect(bar).to_be_in_viewport()
+        page.evaluate("window.resumeDownload()")
     expect(page.locator(".drive-indicator")).to_have_text("Review edits" if conflict else "Synced")
     if page.get_by_role("dialog", name="Google Drive sync").is_visible():
         close_settings(page)
@@ -184,7 +202,7 @@ def run(browser, url, trial=False):
         connect(laptop)
         assert mock.uploads == 1
         phone = client(390)
-        connect(phone)
+        connect(phone, check_download=not trial)
         if trial:
             # The first client seeded a v1 library. The second migrates its verified
             # contents. The first must explicitly approve rejoining the new format.
@@ -263,7 +281,11 @@ def run(browser, url, trial=False):
             };
         }""")
         sync_now.click()
+        checking = phone.get_by_role("progressbar", name="Checking Drive for changes")
+        expect(checking).to_be_visible()
+        assert checking.get_attribute("value") is None
         expect(phone.get_by_role("alert")).to_contain_text("too long to respond")
+        expect(checking).to_have_count(0)
         sync_now.click()
         expect(phone.locator(".drive-indicator")).to_have_text("Synced")
         preference = phone.get_by_role("checkbox", name="Reconnect automatically on this device")

@@ -47,12 +47,13 @@ it('sorts filtered passages by date added and auditions them in displayed order'
   vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, addedAtMs: i })));
   await mount();
   search('slow');
-  const sort = screen.getByRole('combobox', { name: 'Sort by' });
-  fireEvent.change(sort, { target: { value: 'newest' } });
+  const sort = within(screen.getByRole('group', { name: 'Sort library' }));
+  fireEvent.click(sort.getByRole('button', { name: 'Newest' }));
+  expect(sort.getByRole('button', { pressed: true }).textContent).toBe('Newest');
   expect(rowsText()).toEqual([expect.stringContaining('Intro'), expect.stringContaining('Bend lick')]);
   fireEvent.click(screen.getByTestId('lib-next'));
   expect(screen.getByTestId('stub-player').textContent).toContain('vidBBBBBBBB|b1');
-  fireEvent.change(sort, { target: { value: 'oldest' } });
+  fireEvent.click(sort.getByRole('button', { name: 'Oldest' }));
   expect(rowsText()).toEqual([expect.stringContaining('Bend lick'), expect.stringContaining('Intro')]);
 });
 

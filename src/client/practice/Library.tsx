@@ -261,13 +261,6 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                   {value === 'starred' && <span aria-hidden="true">★ </span>}{label}
                 </button>)}
             </div>
-            <label className="pr-lib-sort">Sort by
-              <select value={sort} onChange={(e) => setSort(librarySort(e.target.value))}>
-                <option value="playlist">Performer and video</option>
-                <option value="newest">Date added (newest first)</option>
-                <option value="oldest">Date added (oldest first)</option>
-              </select>
-            </label>
           </form>
           {allTags.length > 0 && (
             <div className="pr-tagrow" role="group" aria-label="Filter by tag" data-testid="tag-filters">
@@ -275,10 +268,17 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                 <button type="button" key={t} className={`pr-tag${tags.includes(t) ? ' on' : ''}`} aria-pressed={tags.includes(t)} onClick={() => toggleTag(t)}>#{t}</button>))}
             </div>
           )}
-          <p className="pr-lib-count" role="status" aria-live="polite" data-testid="lib-count">
-            {entries === null ? 'Loading…' : hasFilters(filters) ? `${results.length} of ${total} result${total === 1 ? '' : 's'}` : `${total} item${total === 1 ? '' : 's'}`}
-            {hasFilters(filters) && <> · <button type="button" className="pr-linkbtn" onClick={clear} data-testid="lib-clear">Clear filters</button></>}
-          </p>
+          <div className="pr-lib-summary">
+            <p className="pr-lib-count" role="status" aria-live="polite" data-testid="lib-count">
+              {entries === null ? 'Loading…' : hasFilters(filters) ? `${results.length} of ${total} result${total === 1 ? '' : 's'}` : `${total} item${total === 1 ? '' : 's'}`}
+              {hasFilters(filters) && <> · <button type="button" className="pr-linkbtn" onClick={clear} data-testid="lib-clear">Clear filters</button></>}
+            </p>
+            <div className="pr-lib-sort" role="group" aria-label="Sort library">
+              {([['playlist', 'Performer', 'Performer and video'], ['newest', 'Newest', 'Date added, newest first'], ['oldest', 'Oldest', 'Date added, oldest first']] as const).map(([value, label, title]) => (
+                <button key={value} type="button" title={title} aria-pressed={sort === value} onClick={() => setSort(value)}>{label}</button>
+              ))}
+            </div>
+          </div>
           {error && <p className="pr-error" role="alert">Could not load the library: {error} <button type="button" onClick={() => void load()}>Retry</button></p>}
           {missing && <p className="pr-fine" role="status">{missing}</p>}
         </section>

@@ -234,7 +234,7 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-library-kinds { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
 .pr .pr-library-kinds button { min-height: 44px; padding: 4px 7px; background: transparent; color: var(--ink2); border-color: transparent; }
 .pr .pr-library-kinds button[aria-pressed="true"] { background: var(--amber-soft); color: var(--ink); border-color: var(--time); font-weight: 700; }
-.pr-lib-count { margin: 8px 2px 0; font-size: 13px; color: var(--ink2); }
+.pr-lib-count { margin: 0; font-size: 13px; color: var(--ink2); }
 .pr-nowbar { grid-area: nowbar; z-index: 2; display: flex; align-items: center; gap: 10px; background: var(--char); color: var(--char-ink); border-radius: 12px; padding: 8px 10px; }
 .pr .pr-nowbar button { background: var(--char2); color: var(--char-ink); border-color: var(--char-line); min-width: 84px; }
 .pr-nowtitle { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: center; font-size: 14px; }
@@ -243,8 +243,11 @@ html:has(.pr) { background: var(--paper-root); }
 /* The player starts level with the bar (it spans both rows and leaves room for it), so the filters' height never opens a gap. */
 .pr-lib-player { grid-column: 2; grid-row: 1 / span 2; padding-top: 64px; min-width: 0; }
 @media (min-height: 940px) and (min-width: 1001px) { .pr-lib-player { position: sticky; top: 0; } }
-.pr-lib-sort { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.pr-lib-sort select { font: inherit; padding: 6px 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field); color: var(--ink); }
+.pr-lib-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; margin-top: 4px; }
+.pr-lib-sort { display: flex; margin-inline-start: auto; }
+.pr .pr-lib-sort button { min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--ink2); font: inherit; font-size: 13px; }
+.pr .pr-lib-sort button:hover { color: var(--ink); }
+.pr .pr-lib-sort button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-decoration-color: var(--time); text-decoration-thickness: 2px; text-underline-offset: 5px; }
 .pr-lib-empty { background: var(--panel); border: 1px dashed var(--panel-line); border-radius: 14px; padding: 40px 20px; text-align: center; }
 /* the empty state now lives INSIDE the persistent player's video box: stage colours (themed), not the page panel's */
 .pr-overlay.pr-lib-empty { background: var(--overlay); border: 0; border-radius: 0; color: var(--char-ink); }

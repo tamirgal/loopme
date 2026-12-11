@@ -31,7 +31,11 @@ export function useAnchoredDialog(panel: RefObject<HTMLDialogElement>, anchor: H
       if (target instanceof Node && !dropdown?.contains(target) && !anchor?.contains(target))
         dropdown?.close();
     }
-    const observer = new ResizeObserver(position);
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(position);
+    });
     observer.observe(anchor);
     observer.observe(dropdown);
     position();
@@ -45,6 +49,7 @@ export function useAnchoredDialog(panel: RefObject<HTMLDialogElement>, anchor: H
     }
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
       document.removeEventListener('pointerdown', dismiss, true);
       document.removeEventListener('focusin', dismiss);
       window.removeEventListener('scroll', position, true);

@@ -1,3 +1,4 @@
+import { checksumOf, type PackStorage } from './packs';
 import { emptyHead, parseHead, type Head, type Ledger, type BlobRef } from './generation';
 import { digestText } from './checkpoint';
 import { MAX_CHECKPOINT_BYTES, type CheckpointStorage } from './checkpoint';
@@ -13,6 +14,8 @@ import {
 
 const ROOT = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+const editKinds = new Set(['edits', 'list-edits', 'activity-edits', 'speed-edits', 'star-edits']);
+const inventoryKinds = [...editKinds, 'checkpoint', 'edit-pack'];
 const scope = 'https://www.googleapis.com/auth/drive.file';
 export const clientId: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 interface Token {
@@ -93,6 +96,7 @@ export class DriveError extends Error {
     super(message);
   }
 }
+class MissingRevision extends Error {}
 interface Entry {
   id: string;
   md5Checksum?: string;
@@ -106,17 +110,26 @@ interface Entry {
     count?: string;
     protocol?: string;
     compactHead?: string;
+    rolling?: string;
   };
   ownedByMe?: boolean;
 }
 export class GoogleDrive implements Transport {
+  readonly packs: PackStorage = {
+    list: async () => (await this.accelerators('edit-pack')).map((file) => ({
+      id: file.id, size: Number(file.size), count: Number(file.appProperties?.count), digest: file.appProperties?.digest ?? '',
+    })),
+    read: (id) => this.readText(id, MAX_BYTES),
+    write: (id, text, digest, count) => this.upload(id, 'Library changes.json', 'edit-pack', text, { digest, count: String(count) }),
+  };
   readonly checkpoints: CheckpointStorage = {
     listCheckpoints: async () =>
-      (await this.entries('checkpoint'))
+      (await this.accelerators('checkpoint'))
         .map((f) => ({
           id: f.id,
           digest: f.appProperties?.digest ?? '',
           count: Number(f.appProperties?.count),
+          rolling: f.appProperties?.rolling === 'v1',
           size: Number(f.size),
         }))
         .filter((f) => Number.isSafeInteger(f.count) && f.count > 0),
@@ -125,7 +138,27 @@ export class GoogleDrive implements Transport {
       this.upload(id, 'Library checkpoint.json', 'checkpoint', text, {
         digest,
         count: String(count),
+        rolling: 'v1',
       }),
+    replaceCheckpoint: async (slot, text, digest, count) => {
+      let metadata;
+      try {
+        metadata = await this.metadata(slot.id);
+      } catch (error) {
+        if (!(error instanceof MissingRevision)) throw error;
+        // With no revision token, publish a new immutable copy. Never overwrite blindly.
+        const id = await this.reserve();
+        await this.upload(id, 'Library checkpoint.json', 'checkpoint', text, { digest, count: String(count) });
+        return id;
+      }
+      const { file, revision } = metadata;
+      const props = file.appProperties;
+      if (!file.ownedByMe || file.trashed || props?.loopme !== await this.marker ||
+          props?.kind !== 'checkpoint' || props.rolling !== 'v1' || props.digest !== slot.digest ||
+          Number(props.count) >= count) throw new Error('Checkpoint changed. Retry maintenance.');
+      await this.upload(slot.id, 'Library checkpoint.json', 'checkpoint', text,
+        { digest, count: String(count), rolling: 'v1' }, revision);
+    },
   };
 
   private probePassed = false;
@@ -323,7 +356,7 @@ export class GoogleDrive implements Transport {
     );
     const revision = r.headers.get('etag');
     if (!revision || revision.startsWith('W/'))
-      throw new Error('Drive did not expose a strong metadata revision.');
+      throw new MissingRevision('Drive did not expose a strong metadata revision.');
     return { revision, file: (await r.json()) as Entry };
   }
   private async retireBlob(ref: BlobRef) {
@@ -362,6 +395,9 @@ export class GoogleDrive implements Transport {
       .then((hash) =>
         Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join(''),
       );
+  }
+  maintenanceTransport() {
+    return new GoogleDrive(this.token, this.signal);
   }
   private async request(url: string, init: RequestInit = {}) {
     const response = await fetch(url, {
@@ -405,14 +441,16 @@ export class GoogleDrive implements Transport {
     if (!user?.permissionId) throw new Error('Could not identify this Google Drive account.');
     return { id: user.permissionId, email: user.emailAddress || 'Google Drive account' };
   }
-  private async entries(kind: string): Promise<Entry[]> {
-    const q =
-      "'me' in owners and appProperties has { key='loopme' and value='" +
-      (await this.marker) +
-      "' } and appProperties has { key='kind' and value='" +
-      kind +
-      "' }" +
-      (kind === 'checkpoint' ? ' and trashed = false' : '');
+  private async accelerators(kind: string) {
+    if (!this.cursor) return this.entries(kind);
+    return [...this.cache.values()].filter((entry) => entry.appProperties?.kind === kind && !entry.trashed);
+  }
+  private async entries(kind: string | string[]): Promise<Entry[]> {
+    const kinds = Array.isArray(kind) ? kind : [kind];
+    const filters = kinds.map((name) => "appProperties has { key='kind' and value='" + name + "' }");
+    const q = "'me' in owners and appProperties has { key='loopme' and value='" +
+      (await this.marker) + "' } and (" + filters.join(' or ') + ")" +
+      (kind === 'checkpoint' || kind === 'edit-pack' ? ' and trashed = false' : '');
     const files: Entry[] = [];
     let page = '';
     do {
@@ -429,9 +467,9 @@ export class GoogleDrive implements Transport {
       if (result.incompleteSearch) throw new Error('Incomplete Google Drive listing. Retry.');
       files.push(...result.files);
       page = result.nextPageToken;
-      if (files.length > 20000) throw new Error('Drive history exceeds the supported limit.');
+      if (files.length > (Array.isArray(kind) ? 40000 : 20000)) throw new Error('Drive history exceeds the supported limit.');
     } while (page);
-    if (files.some((f) => f.trashed))
+    if (files.some((f) => f.trashed && (kind === 'folder' || editKinds.has(f.appProperties?.kind ?? ''))))
       throw new Error('LoopMe history is in Drive trash. Restore it, then retry.');
     return files;
   }
@@ -442,7 +480,7 @@ export class GoogleDrive implements Transport {
         await this.request(ROOT + '/changes/startPageToken')
       ).json();
       if (!startPageToken) throw new Error('Google Drive did not return a changes cursor.');
-      const files = (await Promise.all([this.entries('edits'), this.entries('list-edits'), this.entries('activity-edits'), this.entries('speed-edits'), this.entries('star-edits')])).flat();
+      const files = await this.entries(inventoryKinds);
       this.cache = new Map(files.map((f) => [f.id, f]));
       this.cursor = startPageToken;
     }
@@ -469,12 +507,14 @@ export class GoogleDrive implements Transport {
         const f: Entry | undefined = change.file;
         if (!f || change.removed || f.appProperties?.loopme !== marker || !f.ownedByMe)
           cache.delete(change.fileId);
-        else if (f.appProperties.kind === 'edits' || f.appProperties.kind === 'list-edits' || f.appProperties.kind === 'activity-edits' || f.appProperties.kind === 'speed-edits' || f.appProperties.kind === 'star-edits')
-          cache.set(change.fileId, f);
-        else if (f.appProperties.kind === 'folder' && f.trashed)
-          throw new Error('Restore the LoopMe folder from Drive trash.');
+        else if (inventoryKinds.includes(f.appProperties.kind ?? '')) cache.set(change.fileId, f);
+        else {
+          cache.delete(change.fileId);
+          if (f.appProperties.kind === 'folder' && f.trashed)
+            throw new Error('Restore the LoopMe folder from Drive trash.');
+        }
       }
-      if (cache.size > 20000) throw new Error('Drive history exceeds the supported limit.');
+      if (cache.size > 40000) throw new Error('Drive history exceeds the supported limit.');
       if (page.newStartPageToken) {
         this.cache = cache;
         this.cursor = page.newStartPageToken;
@@ -484,7 +524,9 @@ export class GoogleDrive implements Transport {
         throw new Error('Incomplete Google Drive change listing.');
       cursor = page.nextPageToken;
     }
-    return [...cache.values()].map((f) => {
+    const edits = [...cache.values()].filter((entry) => editKinds.has(entry.appProperties?.kind ?? ''));
+    if (edits.length > 20000) throw new Error('Drive history exceeds the supported limit.');
+    return edits.map((f) => {
       if (f.trashed) throw new Error('LoopMe history is in Drive trash. Restore it, then retry.');
       if (!f.md5Checksum || !f.size || f.mimeType !== 'application/json')
         throw new Error('Invalid Drive history file.');
@@ -540,6 +582,13 @@ export class GoogleDrive implements Transport {
     }
     return new Blob(chunks).text();
   }
+  async readVerified(file: RemoteFile) {
+    const text = await this.readText(file.id, MAX_BYTES);
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length !== file.size || checksumOf(bytes) !== file.checksum)
+      throw new Error('Drive file changed during download. Retry sync.');
+    return validateBatch(JSON.parse(text));
+  }
   async read(id: string) {
     return validateBatch(JSON.parse(await this.readText(id, MAX_BYTES)));
   }
@@ -558,12 +607,12 @@ export class GoogleDrive implements Transport {
     kind: string,
     text: string,
     props: Record<string, string>,
+    revision?: string,
   ) {
     const boundary = 'loopme_' + crypto.randomUUID();
     const metadata = {
-      id,
+      ...(revision ? {} : { id, parents: [await this.folderId()] }),
       name,
-      parents: [await this.folderId()],
       mimeType: 'application/json',
       appProperties: { loopme: await this.marker, kind, ...props },
     };
@@ -580,13 +629,13 @@ export class GoogleDrive implements Transport {
       boundary +
       '--';
     try {
-      await this.request(UPLOAD + '?uploadType=multipart', {
-        method: 'POST',
-        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+      await this.request(UPLOAD + (revision ? '/' + encodeURIComponent(id) : '') + '?uploadType=multipart', {
+        method: revision ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary, ...(revision && { 'If-Match': revision }) },
         body,
       });
     } catch (e) {
-      if (!(e instanceof DriveError && e.status === 409)) throw e;
+      if (revision || !(e instanceof DriveError && e.status === 409)) throw e;
     } // engine verifies the bytes on retry
   }
 }

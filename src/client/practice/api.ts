@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { z } from 'zod';
 import { buildLibrary, MAX_TAGS, normalizeTags, tagVocabulary } from '../../shared/practiceLibrary';
 import { newPracticeVideo, nextLoopName, shelfItem, MIN_LOOP_MS, type PracticeLoop, type PracticeVideo } from '../../shared/practice';
+import type { Batch } from './drive/model';
 import type { SyncState } from './drive/engine';
 import { namespace } from '../../shared/deployment';
 
@@ -107,10 +108,37 @@ async function transaction<T, M extends Mode>(mode: M, run: (tx: Tx<M>) => Promi
     throw e;
   }
 }
+interface DownloadCache extends DBSchema {
+  downloads: { key: [string, string, string]; value: Batch };
+}
 export function driveStore(dbName = namespace) {
+  // Disposable staging has its own database so older releases can reopen the main library.
+  const openCache = () => openDB<DownloadCache>(dbName + ':drive-downloads', 1, {
+    upgrade(database) { database.createObjectStore('downloads'); },
+  });
+  let staging: ReturnType<typeof openCache> | undefined;
+  const cache = () => staging ??= openCache().catch((error) => { staging = undefined; throw error; });
   let isolated: ReturnType<typeof connect> | undefined;
   const db = () => dbName === namespace ? database() : (isolated ??= connect(dbName));
   return {
+    async cachedDownload(account: string, id: string, checksum: string) {
+      return (await cache()).get('downloads', [account, id, checksum]);
+    },
+    async cacheDownload(account: string, id: string, checksum: string, batch: Batch) {
+      await (await cache()).put('downloads', batch, [account, id, checksum]);
+    },
+    async removeDownloads(account: string, files: { id: string; checksum: string }[]) {
+      const tx = (await cache()).transaction('downloads', 'readwrite');
+      await Promise.all(files.map((file) => tx.store.delete([account, file.id, file.checksum])));
+      await tx.done;
+    },
+    async pruneDownloads(account: string, remaining: Map<string, string>) {
+      const tx = (await cache()).transaction('downloads', 'readwrite');
+      const keys = await tx.store.getAllKeys();
+      await Promise.all(keys.filter(([owner, id, checksum]) =>
+        owner === account && remaining.get(id) !== checksum).map((key) => tx.store.delete(key)));
+      await tx.done;
+    },
     async state() { return (await db()).get('drive','sync'); },
     async update<T>(run: (state: SyncState | undefined, local: Backup) => {state: SyncState; library?: Backup; result: T}) {
       const database = await db();

@@ -1,4 +1,5 @@
 """Run the production Drive UI against intercepted Google endpoints in independent browser profiles."""
+import argparse
 import hashlib
 import json
 import os
@@ -74,6 +75,13 @@ class Drive:
                 meta = file["metadata"]
                 if "upload" in url.path:
                     payload = req.post_data_buffer
+                    if query.get("uploadType") == ["multipart"]:
+                        raw = ("Content-Type: " + req.headers["content-type"] + "\r\n\r\n").encode() + payload
+                        metadata, content = list(BytesParser(policy=policy.default).parsebytes(raw).iter_parts())
+                        patch = json.loads(metadata.get_payload(decode=True))
+                        meta["appProperties"].update(patch.pop("appProperties", {}))
+                        meta.update(patch)
+                        payload = content.get_payload(decode=True)
                     file.update(raw=payload, body=json.loads(payload))
                     meta.update(size=str(len(payload)), md5Checksum=hashlib.md5(payload).hexdigest())
                 else:
@@ -84,9 +92,9 @@ class Drive:
                 self.changes.append({"fileId": meta["id"], "file": json.loads(json.dumps(meta))})
                 return respond(meta)
         if req.method == "GET" and url.path.endswith("/files"):
-            kind = re.search(r"key='kind' and value='([^']+)'",query["q"][0]).group(1)
+            kinds = re.findall(r"key='kind' and value='([^']+)'", query["q"][0])
             return respond({"files": [f["metadata"] for f in self.files.values()
-                                      if f["metadata"]["appProperties"]["kind"] == kind]})
+                                      if f["metadata"]["appProperties"]["kind"] in kinds]})
         if req.method == "POST" and "upload" in url.path:
             raw = ("Content-Type: "+req.headers["content-type"]+"\r\n\r\n").encode()+req.post_data_buffer
             metadata, content = list(BytesParser(policy=policy.default).parsebytes(raw).iter_parts())
@@ -146,8 +154,9 @@ def connect(page, reconnect=False, conflict=False, check_download=False):
         expect(bar).to_be_in_viewport()
         page.evaluate("window.resumeDownload()")
     expect(page.locator(".drive-indicator")).to_have_text("Review edits" if conflict else "Synced")
-    if page.get_by_role("dialog", name="Google Drive sync").is_visible():
-        close_settings(page)
+    # Importing the first library may remove the dialog's anchor and dismiss it on the next frame.
+    page.mouse.click(2, 2)
+    expect(page.get_by_role("dialog", name="Google Drive sync")).to_have_count(0)
 
 
 def create_practice_list(page, url, name):
@@ -158,7 +167,102 @@ def create_practice_list(page, url, name):
     expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible()
 
 
-def run(browser, url, trial=False):
+def benchmark_catchup(mock, laptop, client, url):
+    """Measure an already-authorized foreground phone, from network return to confirmed upload."""
+    edit = next(f for f in mock.files.values() if f["metadata"]["appProperties"]["kind"] == "edits")
+    key = next(w["key"] for w in edit["body"]["writes"] if json.loads(w["key"])[2] == "name")
+    marker = edit["metadata"]["appProperties"]["loopme"]
+    parent = edit["body"]["id"]
+
+    def put(kind, body, **props):
+        raw = json.dumps(body, separators=(",", ":")).encode()
+        meta = {"id": str(uuid4()), "ownedByMe": True, "size": str(len(raw)),
+                "mimeType": "application/json", "md5Checksum": hashlib.md5(raw).hexdigest(),
+                "appProperties": {"loopme": marker, "kind": kind, **props}}
+        mock.files[meta["id"]] = {"metadata": meta, "body": body, "raw": raw, "revision": 1}
+        mock.changes.append({"fileId": meta["id"], "file": meta})
+
+    def append(count):
+        nonlocal parent
+        for i in range(count):
+            batch = str(uuid4())
+            put("edits", {"format":"LoopMe Drive", "version":1, "id":batch, "writes":[
+                {"key":key, "value":"Remote phrase " + str(i), "replaces":[parent]}]})
+            parent = batch
+
+    def checkpoint():
+        coverage, registers = [], {}
+        for entry in mock.files.values():
+            meta, batch = entry["metadata"], entry.get("body", {})
+            if meta["appProperties"]["kind"] != "edits":
+                continue
+            coverage.append([meta["id"], meta["md5Checksum"], batch["id"]])
+            for write in batch["writes"]:
+                values = registers.setdefault(write["key"], {})
+                for replaced in write["replaces"]:
+                    values.pop(replaced, None)
+                values[batch["id"]] = write["value"]
+        body = {"format":"LoopMe checkpoint","version":1,"account":"mock-musician",
+                "coverage":coverage,"candidates":[[k,list(v.items())] for k,v in registers.items()]}
+        raw = json.dumps(body,separators=(",", ":")).encode()
+        put("checkpoint", body, count=str(len(coverage)), digest=hashlib.sha256(raw).hexdigest())
+
+    append(75)
+    checkpoint()
+    phone = client(320)
+    connect(phone)
+    phone.context.set_offline(True)
+    create_practice_list(phone, url, "Offline benchmark edit")
+    append(412)
+    checkpoint()
+    append(2)
+    phone.evaluate("""() => {
+        const fetch = window.fetch.bind(window);
+        window.metrics = {calls:0, reads:[], bytes:0, responseBytes:0};
+        window.fetch = async (url, options) => {
+            if (!String(url).includes('www.googleapis.com')) return fetch(url, options);
+            const metrics = window.metrics;
+            metrics.calls++;
+            await new Promise(done => setTimeout(done, 1000));
+            const response = await fetch(url, options);
+            const size = (await response.clone().arrayBuffer()).byteLength;
+            metrics.responseBytes += size;
+            if (String(url).includes('alt=media')) {
+                metrics.reads.push(new URL(url).pathname);
+                metrics.bytes += size;
+            }
+            return response;
+        };
+        window.addEventListener('online', () => {window.startSync = performance.now()}, {once:true});
+    }""")
+    settings(phone)
+    phone.context.set_offline(False)
+    snapshot_bar = phone.get_by_role("progressbar", name="Downloading library snapshot")
+    expect(snapshot_bar).to_be_in_viewport()
+    box = snapshot_bar.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= phone.viewport_size["width"]
+    # Wait for a new completed sync, including the upload receipt.
+    try:
+        phone.wait_for_function("""window.metrics.reads.length >= 4 &&
+            document.querySelector('.drive-indicator')?.textContent === 'Synced'""", timeout=15000)
+    except Exception:
+        print("Benchmark diagnostic", phone.evaluate("""({...window.metrics, online:navigator.onLine,
+            start:window.startSync, status:document.querySelector('.drive-indicator')?.textContent,
+            alert:document.querySelector('.drive-panel [role=alert]')?.textContent})"""), flush=True)
+        raise
+    metrics = phone.evaluate("({...window.metrics, elapsed:performance.now()-window.startSync})")
+    assert len(set(metrics["reads"])) == len(metrics["reads"]) == 4, metrics
+    assert metrics["elapsed"] < 10000, metrics
+    print(f"Drive phone benchmark: {metrics['elapsed']/1000:.2f}s, {metrics['calls']} HTTP requests started, "
+          f"{len(metrics['reads'])} content reads, {metrics['bytes']} content bytes, "
+          f"{metrics['responseBytes']} total response body bytes.", flush=True)
+    laptop.goto(url + "#/lists")
+    settings(laptop)
+    laptop.get_by_role("button", name="Sync now").click()
+    expect(laptop.get_by_role("button",name="Offline benchmark edit")).to_be_visible(timeout=20000)
+
+
+def run(browser, url, trial=False, benchmark=False):
     mock = Drive()
     contexts = []
     errors = []
@@ -201,6 +305,10 @@ def run(browser, url, trial=False):
         expect(entry).to_be_focused()
         connect(laptop)
         assert mock.uploads == 1
+        if benchmark:
+            benchmark_catchup(mock, laptop, client, url)
+            assert not errors, errors
+            return
         phone = client(390)
         connect(phone, check_download=not trial)
         if trial:
@@ -486,6 +594,10 @@ def run(browser, url, trial=False):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--benchmark-only", action="store_true")
+    parser.add_argument("--webkit", action="store_true", help="Use Playwright WebKit for the browser checks")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         dest = Path(tmp)/"loopme"
         subprocess.run(["npm","run","build","--","--outDir",str(dest)], cwd=ROOT, check=True,
@@ -493,11 +605,13 @@ if __name__ == "__main__":
         (Path(tmp)/"drive-compact-trial").symlink_to(dest,target_is_directory=True)
         with ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=tmp)) as server:
             threading.Thread(target=server.serve_forever,daemon=True).start()
-            browser = p.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            browser = p.webkit.launch() if args.webkit else p.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
-                run(browser,f"http://127.0.0.1:{server.server_port}/loopme/")
-                run(browser,f"http://127.0.0.1:{server.server_port}/drive-compact-trial/",trial=True)
-                print("Passed legacy and compact sync with two isolated browser clients, Google API mock, reconnect, disconnect and reload.")
+                run(browser,f"http://127.0.0.1:{server.server_port}/loopme/", benchmark=True)
+                if not args.benchmark_only:
+                    run(browser,f"http://127.0.0.1:{server.server_port}/loopme/")
+                    run(browser,f"http://127.0.0.1:{server.server_port}/drive-compact-trial/",trial=True)
+                    print("Passed legacy and compact sync with two isolated browser clients, Google API mock, reconnect, disconnect and reload.")
             finally:
                 browser.close()
                 server.shutdown()

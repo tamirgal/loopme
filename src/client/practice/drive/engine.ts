@@ -1,3 +1,5 @@
+import { decodePack, encodePack, type PackStorage } from './packs';
+import { downloadHistory, DOWNLOAD_CONCURRENCY } from './downloads';
 import {
   CHECKPOINT_INTERVAL,
   MAX_CHECKPOINT_BYTES,
@@ -45,6 +47,7 @@ export interface RemoteFile {
 }
 export interface Transport {
   checkpoints?: CheckpointStorage;
+  packs?: PackStorage;
   openLedger?(
     files: RemoteFile[],
     account: string,
@@ -52,6 +55,7 @@ export interface Transport {
   ): Promise<Ledger | undefined>;
   list(): Promise<RemoteFile[]>;
   read(id: string): Promise<Batch>;
+  readVerified?(file: RemoteFile): Promise<Batch>;
   reserve(): Promise<string>;
   create(id: string, batch: Batch): Promise<void>;
 }
@@ -229,36 +233,35 @@ export async function runSync(
   let historyBytes = files.reduce((bytes, f) => bytes + f.size, 0);
   if (historyBytes > MAX_HISTORY_BYTES)
     throw new Error('Drive sync history exceeds the 128 MiB limit. Local edits are retained.');
-  // Only seed a fresh remote baseline. Returning clients still retain their own
-  // causal context, particularly unsent edits created against an older view.
-  let seed: Awaited<ReturnType<typeof decodeCheckpoint>> | undefined;
-  const cold = !Object.keys(initial.known).length && !initial.pending.length;
-  if (drive.checkpoints && cold && files.length >= CHECKPOINT_INTERVAL) {
-    const candidates = (await drive.checkpoints.listCheckpoints())
-      .filter((f) => f.size <= MAX_CHECKPOINT_BYTES)
-      .sort((a, b) => b.count - a.count);
-    for (const file of candidates.slice(0, 2)) {
-      try {
-        seed = await decodeCheckpoint(
-          await drive.checkpoints.readCheckpoint(file.id),
-          file.digest,
-          initial.account.id,
-          listed,
-        );
-        break;
-      } catch {
-        signal.throwIfAborted();
-      } // All originals remain authoritative.
-    }
+  const seed = await selectCheckpoint(drive.checkpoints, initial, listed, signal, undefined, report);
+  const pendingIds = new Set(initial.pending.map((p) => p.batch.id));
+  const missing = files.filter((file) => {
+    const covered = seed?.known[file.id];
+    // Verify the original batch before discarding an outbox entry whose acknowledgement was lost.
+    return covered ? pendingIds.has(covered.batch) : !initial.known[file.id];
+  });
+  const remaining = new Map(missing.map((f) => [f.id, f.checksum]));
+  await store.pruneDownloads(initial.account.id, remaining).catch(() => {});
+  const bundled: Download[] = [];
+  if (drive.packs && missing.length >= SNAPSHOT_INTERVAL) {
+    try {
+      const packs = await drive.packs.list();
+      const newest = packs.filter((p) => p.size <= MAX_BYTES && p.count <= files.length)
+        .sort((a, b) => b.count - a.count)[0];
+      if (newest) {
+        report?.({ label: 'Downloading grouped changes' });
+        const entries = await decodePack(await drive.packs.read(newest.id), newest.digest, initial.account.id, listed);
+        for (const file of missing) {
+          const batch = entries.get(file.id);
+          if (batch) bundled.push({ file, batch });
+        }
+      }
+    } catch { signal.throwIfAborted(); } // A stale or incomplete pack cannot change the merge.
   }
-  const incoming: { file: RemoteFile; batch: Batch }[] = [];
-  const missing = files.filter((file) => !initial.known[file.id] && !seed?.known[file.id]);
-  for (const file of missing) {
-    report?.({ label: 'Downloading change files', completed: incoming.length, total: missing.length });
-    if (file.size > MAX_BYTES) throw new Error('Drive change file exceeds the supported size.');
-    signal.throwIfAborted();
-    incoming.push({ file, batch: validateBatch(await drive.read(file.id)) });
-  }
+  const packed = new Set(bundled.map((entry) => entry.file.id));
+  const incoming = bundled.concat(await downloadHistory(missing.filter((file) => !packed.has(file.id)),
+    drive, store, initial.account.id, signal, report));
+  const receivedIds = new Set(incoming.map(({ batch }) => batch.id));
   // Compare against the persisted baseline inside the same transaction as applying remote changes.
   // This captures edits from all routes and tabs, including edits made during the download.
   report?.({ label: 'Applying changes on this device' });
@@ -268,11 +271,14 @@ export async function runSync(
     const s = check(old, session),
       view = capture(s, local);
     if (seed) {
-      if (Object.keys(s.known).length) throw new Error('Drive changed in another tab. Retry.');
+      if (!same(s.known, initial.known) || s.pending.some((p) => seed.batchIds.has(p.batch.id) && !receivedIds.has(p.batch.id)))
+        throw new Error('Drive changed in another tab. Retry.');
       s.known = seed.known;
       s.registers = seed.registers;
       // capture() above represents local edits against the old view.
-      for (const p of s.pending) applyBatch(s.registers, p.batch);
+      for (const p of s.pending) {
+        if (!seed.batchIds.has(p.batch.id)) applyBatch(s.registers, p.batch);
+      }
     }
     const applied = new Set([
       ...Object.values(s.known).map((f) => f.batch),
@@ -321,9 +327,11 @@ export async function runSync(
     await drive.create(file, next.batch);
     report?.({ label: 'Files uploaded · verifying with Drive', completed: uploaded + 1, total: uploaded + s.pending.length });
     // A confirmed push stays queued until observed by list/read. This also handles lost upload responses.
-    const actual = await drive.read(file);
+    const [body, inventory] = await Promise.allSettled([drive.read(file), drive.list()]);
+    if (body.status === 'rejected') throw body.reason;
+    if (inventory.status === 'rejected') throw inventory.reason;
+    const actual = body.value, confirmed = inventory.value;
     if (!same(actual, next.batch)) throw new Error('Drive upload verification failed.');
-    const confirmed = await drive.list();
     historyBytes = confirmed.reduce((bytes, f) => bytes + f.size, 0);
     const metadata = confirmed.find((f) => f.id === file);
     if (!metadata) throw new Error('Waiting for Drive to list the saved edit.');
@@ -341,50 +349,96 @@ export async function runSync(
     state.lastSync = Date.now();
     return { state, result: null };
   });
-  if (drive.checkpoints) {
-    const state = await guard();
-    const count = Object.keys(state.known).length;
-    if (!state.pending.length && count >= CHECKPOINT_INTERVAL) {
-      const previous = await drive.checkpoints.listCheckpoints();
-      if (previous.length < 2 && !previous.some((f) => f.count > count - CHECKPOINT_INTERVAL)) {
-        // Reconstruct solely from the confirmed remote cut, independently of
-        // the local registers. In particular, a queued edit can never leak in.
-        const cut = await drive.list();
-        if (cut.length === count && cut.every((f) => state.known[f.id]?.checksum === f.checksum)) {
-          const downloads: Download[] = [];
-          for (const file of cut) {
-            report?.({ label: 'Checking files for a library checkpoint', completed: downloads.length, total: cut.length });
-            signal.throwIfAborted();
-            const batch = validateBatch(await drive.read(file.id));
-            if (state.known[file.id].batch !== batch.id)
-              throw new Error('Drive edit identity changed.');
-            downloads.push({ file, batch });
-          }
-          report?.({ label: 'Building library checkpoint' });
-          const registers: Registers = {};
-          const seen = new Set<string>();
-          for (const { batch } of replayOrder(downloads, new Set())) {
-            if (!seen.has(batch.id)) applyBatch(registers, batch);
-            seen.add(batch.id);
-          }
-          const text = JSON.stringify(createCheckpoint(state.account.id, state.known, registers));
-          if (new Blob([text]).size <= MAX_CHECKPOINT_BYTES) {
-            const digest = await digestText(text);
-            const id = await drive.reserve();
-            await guard();
-            await drive.checkpoints.writeCheckpoint(id, text, digest, count);
-            await decodeCheckpoint(
-              await drive.checkpoints.readCheckpoint(id),
-              digest,
-              state.account.id,
-              new Map(cut.map((f) => [f.id, f])),
-            );
-          }
-        }
-      }
+  if (incoming.length) await store.removeDownloads(initial.account.id, missing).catch(() => {});
+  return changed;
+}
+
+// Each snapshot is an accelerator. Original immutable edits remain authoritative.
+const SNAPSHOT_INTERVAL = 8;
+
+async function selectCheckpoint(
+  storage: CheckpointStorage | undefined, state: Pick<SyncState, 'account' | 'known'>,
+  listed: Map<string, RemoteFile>, signal: AbortSignal,
+  catalog?: Awaited<ReturnType<CheckpointStorage['listCheckpoints']>>,
+  report?: ReportProgress,
+) {
+  const localCount = Object.keys(state.known).length;
+  if (!storage || listed.size - localCount < SNAPSHOT_INTERVAL) return;
+  const directWaves = Math.ceil((listed.size - localCount) / DOWNLOAD_CONCURRENCY);
+  let missingBytes = 0;
+  for (const file of listed.values()) if (!state.known[file.id]) missingBytes += file.size;
+  // One sequential request is budgeted like 128 KiB of payload on a mobile link.
+  const budget = (count: number) => missingBytes +
+    (directWaves - 1 - Math.ceil((listed.size - count) / DOWNLOAD_CONCURRENCY)) * 128 * 1024;
+  const candidates = (catalog ?? await storage.listCheckpoints().catch(() => { signal.throwIfAborted(); return []; }))
+    .filter((c) => c.count > localCount + 1 && c.count <= listed.size && c.size <= Math.min(MAX_CHECKPOINT_BYTES, budget(c.count)))
+    .sort((a, b) => b.count - a.count);
+  for (const candidate of candidates.slice(0, 2)) {
+    signal.throwIfAborted();
+    try {
+      report?.({ label: 'Downloading library snapshot' });
+      const seed = await decodeCheckpoint(await storage.readCheckpoint(candidate.id),
+        candidate.digest, state.account.id, listed);
+      if (Object.keys(seed.known).length !== candidate.count ||
+          Object.entries(state.known).some(([id, receipt]) =>
+            seed.known[id]?.batch !== receipt.batch || seed.known[id]?.checksum !== receipt.checksum)) continue;
+      const batchIds = new Set(Object.values(seed.known).map((r) => r.batch));
+      return { ...seed, batchIds };
+    } catch {
+      signal.throwIfAborted();
     }
   }
-  return changed;
+}
+
+export async function refreshCheckpoint(store: Store, drive: Transport, session: string, signal: AbortSignal) {
+  const storage = drive.checkpoints;
+  const state = check(await store.state(), session);
+  const count = Object.keys(state.known).length;
+  if (!storage || state.compact || state.recovery || state.pending.length || count < SNAPSHOT_INTERVAL) return;
+  const catalog = await storage.listCheckpoints();
+  if (catalog.some((c) => c.count <= count && count - c.count < SNAPSHOT_INTERVAL)) return;
+  const latest = Math.max(0, ...catalog.map((c) => c.count));
+  const packTail = latest > 0 && count > latest && count - latest < 32 ? drive.packs : undefined;
+  if (packTail && (await packTail.list()).some((p) => p.count <= count && count - p.count < SNAPSHOT_INTERVAL)) return;
+  const files = await drive.list();
+  if (count !== files.length || files.some((f) => state.known[f.id]?.checksum !== f.checksum)) return;
+  const listed = new Map(files.map((f) => [f.id, f]));
+  // Build exclusively from confirmed Drive content, independently of buffered local edits.
+  const seed = await selectCheckpoint(storage, { account: state.account, known: {} }, listed, signal, catalog);
+  const registers = seed?.registers ?? {};
+  const seen = seed?.batchIds ?? new Set<string>();
+  const missing = files.filter((f) => !seed?.known[f.id]);
+  const downloads = await downloadHistory(missing, drive, store, state.account.id, signal);
+  if (packTail && seed && missing.length >= SNAPSHOT_INTERVAL && missing.length < 32) {
+    const text = encodePack(state.account.id, downloads);
+    if (text) {
+      const digest = await digestText(text);
+      const id = await drive.reserve();
+      check(await store.state(), session);
+      signal.throwIfAborted();
+      await packTail.write(id, text, digest, count);
+      await decodePack(await packTail.read(id), digest, state.account.id, listed);
+      await store.removeDownloads(state.account.id, missing);
+      return;
+    }
+  }
+  for (const { file, batch } of replayOrder(downloads, seen)) {
+    if (state.known[file.id].batch !== batch.id) throw new Error('Drive edit identity changed.');
+    if (!seen.has(batch.id)) applyBatch(registers, batch);
+    seen.add(batch.id);
+  }
+  const text = JSON.stringify(createCheckpoint(state.account.id, state.known, registers));
+  if (new Blob([text]).size > MAX_CHECKPOINT_BYTES) return;
+  const digest = await digestText(text);
+  const slots = catalog.filter((c) => c.rolling).sort((a, b) => a.count - b.count);
+  const slot = storage.replaceCheckpoint && slots.length >= 2 ? slots[0] : undefined;
+  let id = slot?.id ?? await drive.reserve();
+  check(await store.state(), session);
+  signal.throwIfAborted();
+  if (slot && storage.replaceCheckpoint) id = await storage.replaceCheckpoint(slot, text, digest, count) || id;
+  else await storage.writeCheckpoint(id, text, digest, count);
+  await decodeCheckpoint(await storage.readCheckpoint(id), digest, state.account.id, listed);
+  await store.removeDownloads(state.account.id, missing);
 }
 
 function emptyLibrary(): Backup {

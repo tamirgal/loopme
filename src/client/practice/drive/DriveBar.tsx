@@ -8,7 +8,7 @@ import { CloudMark, DriveContext } from './DriveControl';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { driveStore, exportBackup } from '../api';
 import { namespace } from '../../../shared/deployment';
-import { bind, resolveMany, type Decision, runSync, type SyncProgress, type SyncState } from './engine';
+import { bind, resolveMany, type Decision, refreshCheckpoint, runSync, type SyncProgress, type SyncState } from './engine';
 import { authorize, clientId, DriveError, GoogleDrive, loadGoogle } from './google';
 import { makeBatch, pathOf, project } from './model';
 
@@ -26,6 +26,8 @@ interface Session {
   controller: AbortController;
   id: string;
   expires: number;
+  nextMaintenance?: number;
+  maintaining?: boolean;
 }
 
 export function DriveBar({
@@ -201,6 +203,14 @@ export function DriveBar({
       else await run();
       if (session.current === current) {
         setMessage('');
+        // Independent transport avoids racing the foreground changes cursor. Snapshots are optional.
+        if (!current.maintaining && Date.now() >= (current.nextMaintenance ?? 0)) {
+          current.maintaining = true;
+          current.nextMaintenance = Date.now() + 60000;
+          void refreshCheckpoint(store, current.drive.maintenanceTransport(), current.id, current.controller.signal)
+            .catch(() => { /* Original history is always available; retry on a later foreground poll. */ })
+            .finally(() => { current.maintaining = false; });
+        }
         failures.current = 0;
         retryAt.current = 0;
       }

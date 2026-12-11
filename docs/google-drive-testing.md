@@ -51,3 +51,5 @@ python scripts/check_drive_sync.py
 ```
 
 The last script builds into a temporary directory using a synthetic client ID. It intercepts Google Identity Services and the Drive API in two isolated Chromium profiles and exercises the real UI, browser persistence, Drive request adapter and merge engine. The Vitest suite also exercises three independent clients, lost responses, deletion conflicts, invalid history, migration, clock-independent merging and interrupted transfers. Real OAuth consent and Google’s live Drive service are the remaining account-specific checks.
+
+For the catch-up benchmark, interrupted downloads, and the real-device rollout plan, see [Fast catch-up for Google Drive](drive-sync-performance.md).

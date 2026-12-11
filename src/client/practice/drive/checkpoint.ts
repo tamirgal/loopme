@@ -18,6 +18,7 @@ const schema = z
   .strict();
 export type Checkpoint = ReturnType<typeof createCheckpoint>;
 export interface CheckpointFile {
+  rolling?: boolean;
   id: string;
   digest: string;
   count: number;
@@ -26,6 +27,7 @@ export interface CheckpointFile {
 export interface CheckpointStorage {
   listCheckpoints(): Promise<CheckpointFile[]>;
   readCheckpoint(id: string): Promise<string>;
+  replaceCheckpoint?(slot: CheckpointFile, text: string, digest: string, count: number): Promise<string | void>;
   writeCheckpoint(id: string, text: string, digest: string, count: number): Promise<void>;
 }
 

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { openDB } from 'idb';
 import { driveStore, type Backup } from '../api';
 import { newPracticeVideo } from '../../../shared/practice';
-import { bind, resolve, resolveMany, runSync, type RemoteFile, type Transport } from './engine';
+import { bind, refreshCheckpoint, resolve, resolveMany, runSync, type RemoteFile, type Transport } from './engine';
 import { pathOf, type Batch } from './model';
 
 const account = { id: 'synthetic-account', email: 'musician@example.test' };
@@ -697,6 +697,7 @@ describe('compacted Drive generations', () => {
       parent = id;
     }
     await origin.sync();
+    await refreshCheckpoint(origin.store, accelerated, origin.session, new AbortController().signal);
     expect(catalog).toHaveLength(1);
     const read = drive.read;
     let reads = 0;
@@ -861,5 +862,252 @@ describe('practice lists across Drive clients', () => {
     await expect(openDB(name + 'practice-lists', 1)).rejects.toMatchObject({
       name: 'VersionError',
     });
+  });
+});
+
+describe('large returning libraries', () => {
+  function setupDrive() {
+    const files = new Map<string, CheckpointFile & { text: string }>();
+    const drive = Object.assign(new MockDrive(), { checkpoints: {
+      listCheckpoints: async () => [...files.values()],
+      readCheckpoint: async (id: string) => files.get(id)!.text,
+      writeCheckpoint: async (id: string, text: string, digest: string, count: number) => {
+        files.set(id, { id, text, digest, count, size: text.length, rolling: true });
+      },
+      replaceCheckpoint: async (slot: CheckpointFile, text: string, digest: string, count: number) => {
+        if (files.get(slot.id)?.digest !== slot.digest) throw Error('stale snapshot');
+        files.set(slot.id, { id: slot.id, text, digest, count, size: text.length, rolling: true });
+      },
+    } });
+    return { drive, files };
+  }
+  function addEdits(drive: MockDrive, count: number) {
+    const key = JSON.stringify([videoId, 'verse', 'notes']);
+    let parent = [...drive.files.values()].reverse().find((b) => b.writes.some((w) => w.key === key))!.id;
+    for (let i = 0; i < count; i++) {
+      const batch: Batch = { format: 'LoopMe Drive', version: 1, id: crypto.randomUUID(),
+        writes: [{ key, value: 'Edit ' + drive.files.size, replaces: [parent] }] };
+      drive.files.set(crypto.randomUUID(), batch);
+      parent = batch.id;
+    }
+  }
+  const signal = new AbortController().signal;
+
+  it('confirms a pending edit after 414 unseen files within 10 seconds at one second per transport call', async () => {
+    const { drive } = setupDrive();
+    const laptop = await client(drive), phone = await client(drive);
+    await laptop.seed();
+    await laptop.sync();
+    addEdits(drive, 75);
+    await phone.sync();
+    await phone.edit((l) => { l.items[0].name = 'Offline rename'; });
+    addEdits(drive, 412);
+    await laptop.sync();
+    await refreshCheckpoint(laptop.store, drive, laptop.session, signal);
+    addEdits(drive, 2);
+    expect(drive.files.size).toBe(490);
+    let requests = 0, payloadBytes = 0;
+    const mediaReads: string[] = [];
+    function delayed<Args extends unknown[], R>(fn: (...args: Args) => Promise<R>) {
+      return async (...args: Args) => {
+        requests++;
+        await new Promise((done) => setTimeout(done, 1000));
+        return fn(...args);
+      };
+    }
+    const instrumented: Transport = { ...drive, list: delayed(drive.list), create: delayed(drive.create),
+      reserve: delayed(drive.reserve), read: delayed(async (id: string) => {
+        mediaReads.push(id);
+        const batch = await drive.read(id);
+        payloadBytes += new Blob([JSON.stringify(batch)]).size;
+        return batch;
+      }),
+      checkpoints: { ...drive.checkpoints, listCheckpoints: delayed(drive.checkpoints.listCheckpoints),
+        readCheckpoint: delayed(async (id: string) => {
+          const body = await drive.checkpoints.readCheckpoint(id);
+          payloadBytes += new Blob([body]).size;
+          return body;
+        }) },
+    };
+    const start = performance.now();
+    await runSync(phone.store, instrumented, phone.session, signal);
+    const elapsed = performance.now() - start;
+    console.info('Drive benchmark', { elapsedMs: Math.round(elapsed), requests, mediaReads: mediaReads.length, payloadBytes });
+    expect(elapsed).toBeLessThan(10000);
+    expect(requests).toBe(9);
+    expect(mediaReads).toHaveLength(3); // two tail edits plus verification of the phone upload
+    expect(new Set(mediaReads).size).toBe(mediaReads.length);
+    expect((await phone.store.state())!.pending).toHaveLength(0);
+    await laptop.sync();
+    expect((await laptop.read()).items[0]).toMatchObject({ name: 'Offline rename', notes: 'Edit 489' });
+  }, 20000);
+
+  it('resumes staged files after reopening without applying partial history', async () => {
+    const { drive } = setupDrive();
+    const laptop = await client(drive), phone = await client(drive);
+    await laptop.seed();
+    await laptop.sync();
+    addEdits(drive, 40);
+    const reads = new Set<string>();
+    let inFlight = 0, maxActive = 0, fail = true;
+    const read = drive.read;
+    drive.read = async (id) => {
+      maxActive = Math.max(maxActive, ++inFlight);
+      try {
+        await new Promise((done) => setTimeout(done, 2));
+        if (fail && reads.size >= 12) throw Error('offline');
+        expect(reads.has(id)).toBe(false);
+        reads.add(id);
+        return await read(id);
+      } finally { inFlight--; }
+    };
+    await expect(phone.sync()).rejects.toThrow('offline');
+    expect((await phone.read()).items).toHaveLength(0);
+    expect(Object.keys((await phone.store.state())!.known)).toHaveLength(0);
+    fail = false;
+    await runSync(driveStore(phone.name), drive, phone.session, signal);
+    expect(maxActive).toBe(6);
+    expect(reads.size).toBe(41);
+    expect((await phone.read()).items[0].notes).toBe('Edit 40');
+  });
+
+  it('uses one immutable pack for a tail, and falls back when its payload is corrupt', async () => {
+    const { drive } = setupDrive();
+    const packs = new Map<string, CheckpointFile & { text: string }>();
+    const packed = Object.assign(drive, { packs: {
+      list: async () => [...packs.values()],
+      read: async (id: string) => packs.get(id)!.text,
+      write: async (id: string, text: string, digest: string, count: number) => {
+        packs.set(id, { id, text, digest, size: text.length, count });
+      },
+    } });
+    const a = await client(packed);
+    await a.seed(); await a.sync();
+    addEdits(drive, 8);
+    await a.sync(); await refreshCheckpoint(a.store, packed, a.session, signal);
+    addEdits(drive, 8);
+    await a.sync(); await refreshCheckpoint(a.store, packed, a.session, signal);
+    expect(packs.size).toBe(1);
+    const read = vi.spyOn(drive, 'read');
+    const first = await client(packed);
+    await first.sync();
+    expect(read).not.toHaveBeenCalled();
+    expect((await first.read()).items[0].notes).toBe('Edit 16');
+
+    const pack = [...packs.values()][0];
+    const bad = JSON.parse(pack.text);
+    bad.files[0][1] += ' ';
+    pack.text = JSON.stringify(bad);
+    pack.digest = await digestText(pack.text); // container valid, individual receipt invalid
+    const second = await client(packed);
+    await second.sync();
+    expect(read).toHaveBeenCalledTimes(8);
+    expect((await second.read()).items[0].notes).toBe('Edit 16');
+  });
+
+  it('verifies a lost upload response even when a newer checkpoint covers that batch', async () => {
+    const { drive } = setupDrive();
+    const laptop = await client(drive), phone = await client(drive);
+    await laptop.seed(); await laptop.sync(); await phone.sync();
+    await phone.edit((l) => { l.items[0].name = 'Uploaded once'; });
+    drive.loseResponse = true;
+    await expect(phone.sync()).rejects.toThrow('Lost response');
+    addEdits(drive, 10);
+    await laptop.sync();
+    await laptop.edit((l) => { l.items[0].name = 'Later laptop rename'; });
+    await laptop.sync();
+    await refreshCheckpoint(laptop.store, drive, laptop.session, signal);
+    const before = drive.files.size;
+    const create = vi.spyOn(drive, 'create');
+    const read = vi.spyOn(drive, 'read');
+    await phone.sync();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    expect(drive.files.size).toBe(before);
+    expect((await phone.store.state())!.pending).toHaveLength(0);
+    expect((await phone.read()).items[0].name).toBe('Later laptop rename');
+    expect((await phone.store.state())!.conflicts).toHaveLength(0);
+  });
+
+  it('keeps the outbox and local values if checkpoint coverage conceals different uploaded bytes', async () => {
+    const { drive } = setupDrive();
+    const a = await client(drive), b = await client(drive);
+    await a.seed(); await a.sync(); await b.sync();
+    await b.edit((l) => { l.items[0].name = 'Original queued value'; });
+    drive.loseResponse = true;
+    await expect(b.sync()).rejects.toThrow('Lost response');
+    const pending = (await b.store.state())!.pending[0];
+    const remote = drive.files.get(pending.file!)!;
+    remote.writes.find((w) => pathOf(w.key)[2] === 'name')!.value = 'Different remote value';
+    addEdits(drive, 10);
+    await a.sync();
+    await refreshCheckpoint(a.store, drive, a.session, signal);
+    await expect(b.sync()).rejects.toThrow('differs from the queued edit');
+    expect((await b.store.state())!.pending).toEqual([pending]);
+    expect((await b.read()).items[0].name).toBe('Original queued value');
+  });
+
+  it('uses originals when a valid checkpoint omits a previously confirmed local receipt', async () => {
+    const { drive } = setupDrive();
+    const a = await client(drive), b = await client(drive);
+    await a.seed(); await a.sync(); await b.sync();
+    await b.edit((l) => { l.items[0].name = 'Already confirmed'; });
+    await b.sync();
+    const [file, batch] = [...drive.files].at(-1)!;
+    // A snapshot was prepared against a cut that did not yet include this file.
+    drive.files.delete(file);
+    addEdits(drive, 10);
+    await a.sync();
+    await refreshCheckpoint(a.store, drive, a.session, signal);
+    drive.files.set(file, batch);
+    const read = vi.spyOn(drive, 'read');
+    await b.sync();
+    expect(read).toHaveBeenCalledTimes(10);
+    expect((await b.read()).items[0]).toMatchObject({ name: 'Already confirmed', notes: 'Edit 10' });
+  });
+
+  it('keeps offline changes made during the fetch and tolerates a full staging cache', async () => {
+    const { drive } = setupDrive();
+    const laptop = await client(drive), phone = await client(drive);
+    await laptop.seed(); await laptop.sync(); await phone.sync();
+    addEdits(drive, 12); await laptop.sync();
+    await refreshCheckpoint(laptop.store, drive, laptop.session, signal);
+    addEdits(drive, 2);
+    vi.spyOn(phone.store, 'cacheDownload').mockRejectedValue(new DOMException('Full', 'QuotaExceededError'));
+    await runSync(phone.store, drive, phone.session, signal, () =>
+      phone.edit((library) => { library.items[0].name = 'Edited during download'; }));
+    expect((await phone.read()).items[0]).toMatchObject({ name: 'Edited during download', notes: 'Edit 14' });
+    await laptop.sync();
+    expect((await laptop.read()).items[0].name).toBe('Edited during download');
+  });
+
+  it('isolates staged downloads by deployment, account, identity and checksum', async () => {
+    const d = new MockDrive(), a = await client(d), b = await client(d);
+    await a.seed(); await a.sync();
+    const [id, batch] = [...d.files][0];
+    await a.store.cacheDownload(account.id, id, 'first', batch);
+    expect(await b.store.cachedDownload(account.id, id, 'first')).toBeUndefined();
+    expect(await a.store.cachedDownload('other', id, 'first')).toBeUndefined();
+    expect(await a.store.cachedDownload(account.id, id, 'changed')).toBeUndefined();
+    await a.store.pruneDownloads(account.id, new Map([[id, 'changed']]));
+    expect(await a.store.cachedDownload(account.id, id, 'first')).toBeUndefined();
+  });
+
+  it('rotates two verified snapshots and preserves competing offline versions', async () => {
+    const { drive, files } = setupDrive();
+    const a = await client(drive), b = await client(drive);
+    await a.seed();
+    await a.sync();
+    await b.sync();
+    await b.edit((l) => { l.items[0].notes = 'Offline note'; });
+    for (let i = 0; i < 3; i++) {
+      addEdits(drive, 8);
+      await a.sync();
+      await refreshCheckpoint(a.store, drive, a.session, signal);
+    }
+    expect(files.size).toBe(2);
+    expect([...files.values()].map((f) => f.count).sort((x,y) => x-y)).toEqual([17,25]);
+    await b.sync();
+    expect((await b.store.state())!.conflicts[0].values.sort()).toEqual(['Edit 24','Offline note']);
   });
 });

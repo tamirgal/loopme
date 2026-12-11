@@ -4,6 +4,8 @@ For requests to create a named practice loop from a YouTube video and two times,
 
 ## Working with main and deployed code
 
+Agents must make all repository changes in a separate, task-specific Git worktree on a dedicated branch. This includes code, tests, documentation, and configuration. Before editing, fetch `origin` and create the worktree from `origin/main`, or resume the existing worktree for that task. Keep the primary LoopMe checkout clean and on `main`. If another session has edits there, leave them in place and continue in the task worktree.
+
 After a task’s changes land on GitHub’s `main`, fetch `origin` and check the primary LoopMe worktree. If it is on `main`, is clean (including untracked files), and is behind `origin/main`, run `git merge --ff-only origin/main` in that worktree. Verify that its `HEAD` matches `origin/main`. If the checkout cannot be updated safely, preserve local work and report the mismatch and its cause in the handoff.
 
 For questions about current repository behavior, verify the relevant branch on GitHub and inspect its files at that commit. For questions about live behavior, verify the commit of the latest successful Pages deployment and inspect that revision. If the active worktree differs in a way that affects the answer, identify the revision used.

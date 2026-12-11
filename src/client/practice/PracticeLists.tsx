@@ -19,70 +19,43 @@ import { ListShareControl } from './ListShareControl';
 import { readRoutineLink, saveSharedRoutine, snapshotEntries } from './routineShare';
 import './routines.css';
 
-type Editor = { kind: 'delete' } | { kind: 'rename' } | { kind: 'name' } | { kind: 'add' } | { kind: 'rule'; key?: string };
-function RuleForm({
-  value,
-  skipped,
-  fallback,
-  commit,
-  close,
-}: {
+type Editor = { kind: 'delete' } | { kind: 'rename' } | { kind: 'name' } | { kind: 'add' };
+function RuleSelect({ label, value, skipped, fallback, commit }: {
+  label: string;
   value?: Rule;
   skipped?: boolean;
   fallback?: Rule;
   commit: (rule?: Rule, skipped?: boolean) => void;
-  close: () => void;
 }) {
-  const [mode, setMode] = useState<Rule['mode'] | 'inherit' | 'skip'>(skipped ? 'skip' : value?.mode ?? 'inherit');
-  const [n, setN] = useState(value && 'count' in value ? String(value.count) : '3');
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (mode === 'skip') { commit(value, true); return; }
-        commit(
-          mode === 'inherit'
-            ? undefined
-            : mode === 'minutes' || mode === 'passes'
-              ? { mode, count: Number(n) }
-              : { mode },
-        );
-      }}
-    >
-      <label>
-        {fallback ? 'Loop playback' : 'Advance to the next loop'}
-        <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-          {fallback && <option value="inherit">Use list default · {ruleLabel(fallback)}</option>}
-          <option value="once">Play once</option>
-          <option value="passes">After a number of passes</option>
-          <option value="minutes">After a practice duration</option>
-          <option value="manual">Manual</option>
-          {fallback && <option value="skip">Skip</option>}
-        </select>
-      </label>
-      {mode === 'manual' && <p>Repeat this loop until you advance.</p>}
-      {mode === 'skip' && <p>Keep this loop in the list and pass over it during practice.</p>}
-      {(mode === 'minutes' || mode === 'passes') && (
-        <label>
-          {mode === 'minutes' ? 'Minutes of playing time' : 'Total passes'}
-          <input
-            type="number"
-            required
-            min={1}
-            max={999}
-            value={n}
-            onChange={(e) => setN(e.target.value)}
-          />
-        </label>
-      )}
-      <footer>
-        <button type="button" onClick={close}>
-          Cancel
-        </button>
-        <button className="pr-primary">Save</button>
-      </footer>
-    </form>
-  );
+  const mode = skipped ? 'skip' : value?.mode ?? 'inherit';
+  const count = value && 'count' in value ? value.count : 3;
+  const [draft, setDraft] = useState<string | null>(null);
+  return <span className="routine-rule-field">
+    <select aria-label={label} value={mode} onChange={event => {
+      const next = event.target.value;
+      setDraft(null);
+      if (next === 'skip') commit(value, true);
+      else if (next === 'inherit') commit(undefined);
+      else if (next === 'minutes' || next === 'passes') commit({ mode: next, count });
+      else if (next === 'once' || next === 'manual') commit({ mode: next });
+    }}>
+      {fallback && <option value="inherit">Default · {ruleLabel(fallback)}</option>}
+      <option value="once">Once</option>
+      <option value="passes">Passes</option>
+      <option value="minutes">Minutes</option>
+      <option value="manual">Manual</option>
+      {fallback && <option value="skip">Skip</option>}
+    </select>
+    {(mode === 'passes' || mode === 'minutes') && <input type="number" min={1} max={999}
+      aria-label={label + (mode === 'passes' ? ': passes' : ': minutes')} value={draft ?? count}
+      onChange={event => {
+        setDraft(event.target.value);
+        if (event.target.validity.valid && Number.isInteger(event.target.valueAsNumber))
+          commit({ mode, count: event.target.valueAsNumber });
+      }} onBlur={() => setDraft(null)} onKeyDown={event => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }} />}
+  </span>;
 }
 export function PracticeLists({ route }: { route: string }) {
   const videoSize = useCompactVideo();
@@ -214,12 +187,14 @@ export function PracticeLists({ route }: { route: string }) {
     }
   }
   function changeSpeed(key: string | null, speed: number | undefined) {
-    const update = (routine: Routine) => {
+    updatePlayback(routine => {
       const target = key === null ? routine : routine.items.find(item => item.key === key);
       if (!target) return;
       if (speed === undefined) delete target.speed;
       else target.speed = speed;
-    };
+    });
+  }
+  function updatePlayback(update: (routine: Routine) => void) {
     if (shared || videoSession) {
       const setCurrent = shared ? setAssignment : setDraft;
       setCurrent(previous => {
@@ -231,7 +206,7 @@ export function PracticeLists({ route }: { route: string }) {
       return;
     }
     void changeList(id, update).then(readLists).then(setLists)
-      .catch(e => setError(e instanceof Error ? e.message : 'Could not save practice speed.'));
+      .catch(e => setError(e instanceof Error ? e.message : 'Could not save playback settings.'));
   }
   const listSpeed = list?.speed ?? 1;
   const rateOptions = FALLBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>);
@@ -255,6 +230,22 @@ export function PracticeLists({ route }: { route: string }) {
       {listSpeedControl()}
       {item && <label>This loop{loopSpeedControl(item, 'This loop')}</label>}
     </div>;
+  }
+  function ruleControl(item?: Routine['items'][number], name?: string) {
+    if (!list) return null;
+    return <RuleSelect label={item ? 'Advance rule for ' + name : 'Default advance rule'}
+      value={item ? item.rule : list.rule} skipped={item?.skipped} fallback={item && list.rule}
+      commit={(rule, skip) => updatePlayback(routine => {
+        if (!item) {
+          if (rule) routine.rule = rule;
+          return;
+        }
+        const target = routine.items.find(entry => entry.key === item.key);
+        if (!target) return;
+        target.rule = rule;
+        if (skip) target.skipped = true;
+        else delete target.skipped;
+      })} />;
   }
   async function saveCopy() {
     if (!assignment || busy.current) return;
@@ -282,7 +273,6 @@ export function PracticeLists({ route }: { route: string }) {
   const playableItems = queueItems.filter(item => !item.skipped && byKey.has(item.key));
   const hasLoops = playableItems.length > 0,
     resumeLoop = resume && playableItems.some((x) => x.key === resume) ? byKey.get(resume) : undefined;
-  const activeItem = editor?.kind === 'rule' ? list?.items.find((i) => i.key === editor.key) : undefined;
   return (
     <main className="pr routine-page" {...theme}>
       <PracticeNav />
@@ -449,7 +439,7 @@ export function PracticeLists({ route }: { route: string }) {
                         ) : editing ? (
                           <div className="routine-tools">
                             {loop && !item.source && !videoSession && <a className="routine-icon" aria-label={'Edit loop: ' + name} title={'Edit loop: ' + name} href={'#/video/' + loop.videoId + '?edit=' + encodeURIComponent(loop.loopId)}><PracticeActionIcon name="edit" /></a>}
-                            <button onClick={() => setEditor({ kind: 'rule', key: item.key })} aria-label={'Edit advance rule for ' + name}>{item.skipped ? 'Skip' : ruleLabel(item.rule ?? list.rule)}</button>
+                            {ruleControl(item, name)}
                             <button
                               className="routine-icon" title={'Move ' + name + ' up'} aria-label={'Move ' + name + ' up'}
                               disabled={index === 0}
@@ -477,17 +467,9 @@ export function PracticeLists({ route }: { route: string }) {
                               {videoSession ? 'Remove' : <PracticeActionIcon name="remove" />}
                             </button>
                           </div>
-                        ) : run || shared ? (
+                        ) : run ? (
                           <small>{item.skipped ? 'Skip' : ruleLabel(item.rule ?? list.rule)}</small>
-                        ) : (
-                          <button
-                            className="routine-rule"
-                            aria-label={'Advance rule for ' + name}
-                            onClick={() => setEditor({ kind: 'rule', key: item.key })}
-                          >
-                            {item.skipped ? 'Skip' : ruleLabel(item.rule ?? list.rule)}
-                          </button>
-                        )}
+                        ) : ruleControl(item, name)}
                       </li>
                     );
                   })}
@@ -496,9 +478,7 @@ export function PracticeLists({ route }: { route: string }) {
               {!shared && !run && (
                 <div className="routine-head">
                   <h2>Default advance rule</h2>
-                  <button className="routine-rule" onClick={() => setEditor({ kind: 'rule' })}>
-                    {ruleLabel(list.rule)} ▾
-                  </button>
+                  {ruleControl()}
                 </div>
               )}
             </div>
@@ -509,11 +489,7 @@ export function PracticeLists({ route }: { route: string }) {
             title={
               editor.kind === 'delete' ? 'Delete list?' : editor.kind === 'rename' ? 'Rename list' : editor.kind === 'name'
                 ? 'New list'
-                : editor.kind === 'add'
-                  ? 'Add loops'
-                  : activeItem
-                    ? (byKey.get(activeItem.key)?.name ?? activeItem.name)
-                    : 'Default advance rule'
+                : 'Add loops'
             }
             close={() => setEditor(null)}
           >
@@ -559,27 +535,6 @@ export function PracticeLists({ route }: { route: string }) {
                   <button className="pr-primary">{editor.kind === 'rename' ? 'Save name' : 'Create list'}</button>
                 </footer>
               </form>
-            ) : editor.kind === 'rule' && list ? (
-              <RuleForm
-                value={activeItem ? activeItem.rule : list.rule}
-                skipped={activeItem?.skipped}
-                fallback={activeItem ? list.rule : undefined}
-                close={() => setEditor(null)}
-                commit={(rule, skipped) =>
-                  void write(id, (r) => {
-                    if (!editor.key) {
-                      if (rule) r.rule = rule;
-                    } else {
-                      const item = r.items.find((x) => x.key === editor.key);
-                      if (item) {
-                        item.rule = rule;
-                        if (skipped) item.skipped = true;
-                        else delete item.skipped;
-                      }
-                    }
-                  })
-                }
-              />
             ) : editor.kind === 'add' && list ? (
               <>
                 <label>

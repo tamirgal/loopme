@@ -227,16 +227,14 @@ def check_player_privacy(browser, base):
                 button = page.get_by_role("button", name=action, exact=True).bounding_box()
                 assert button and 0 <= button["x"] and button["x"] + button["width"] <= width
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        rule = page.get_by_role("button", name="Advance rule for Loop 1")
+        rule = page.get_by_role("combobox", name="Advance rule for Loop 1")
         for mode, label in [("skip", "Skip"), ("manual", "Manual")]:
-            rule.click()
-            dialog.get_by_role("combobox").select_option(mode)
-            dialog.get_by_role("button", name="Save", exact=True).click()
-            expect(rule).to_have_text(label)
+            rule.select_option(mode)
+            expect(rule).to_have_value(mode)
             if mode == "skip":
                 expect(page.get_by_role("button", name="Start practice")).to_be_disabled()
                 page.reload()
-                expect(rule).to_have_text("Skip")
+                expect(rule).to_have_value("skip")
         page.get_by_role("button", name="Start practice").click()
         expect(embed).to_have_attribute("data-embed-host", "https://www.youtube.com")
         page.get_by_role("button", name="Edit queue").click()

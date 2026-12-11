@@ -42,7 +42,7 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-card-note { font-size: 13px; color: var(--ink2); font-style: italic; }
 
 /* ---- player layout */
-.pr-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; max-width: 1400px; margin: 0 auto; }
+.pr-layout { display: grid; grid-template-columns: minmax(0, 1fr) 408px; gap: 20px; align-items: start; max-width: 1400px; margin: 0 auto; }
 .pr-stage { background: var(--char); color: var(--char-ink); border-radius: 16px; padding: clamp(10px, 1.6vw, 18px); }
 .pr-video { position: relative; aspect-ratio: 16 / 9; background: var(--video-bg); border-radius: 10px; overflow: hidden; }
 .pr-video-host, .pr-video-host iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -1096,7 +1096,7 @@ body:has(.practice-nav) .pr-privacy-footer { padding-bottom: calc(88px + env(saf
 .pr .pr-passages-head .pr-practice-video { flex: none; font-size: 13px; font-weight: 650; white-space: nowrap; text-decoration: none; border-radius: 7px; }
 .pr-practice-video > span { display: inline-flex; align-items: center; gap: 4px; padding: 7px 9px; border-radius: 7px; background: var(--amber-soft); }
 .pr-practice-video:is(:hover, :focus-visible) > span { box-shadow: inset 0 0 0 1px var(--time); }
-@media (max-width: 360px) {
+@media (max-width: 430px) {
   .pr-passages-head { flex-wrap: wrap; justify-content: flex-start; }
   .pr-passages-head .pr-passages-toggle { flex-basis: 100%; }
 }

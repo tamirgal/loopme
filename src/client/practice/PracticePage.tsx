@@ -467,8 +467,8 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 <a className="pr-practice-video" aria-label="Practice all loops" href={'#/practice-video/' + videoId}>
                   <span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11L13 8z" /></svg>Practice all</span>
                 </a>}
-              {!snapshot && <button className="pr-tags-toggle" aria-expanded={showVideoDetails}
-                aria-controls="pr-video-details" onClick={() => setShowVideoDetails(!showVideoDetails)}>Artist &amp; tags</button>}
+              {!snapshot && <button className="pr-tags-toggle" aria-label="Tags and artist for this video" title="Edit video tags and artist" aria-expanded={showVideoDetails}
+                aria-controls="pr-video-details" onClick={() => setShowVideoDetails(!showVideoDetails)}>Tags</button>}
               {s.video && <ShareButton compact videoId={videoId} video={{ ...s.video, loops: s.loops }} />}
             </div>
             {!snapshot && <div id="pr-video-details" hidden={!showVideoDetails}>
@@ -652,7 +652,7 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
           </div>
           {videoTags.length > 0 && (
             <div className="pr-tags" data-testid="inherited-tags">
-              <span className="pr-tf-label">Inherited from the video (edit under “Artist &amp; tags”)</span>
+              <span className="pr-tf-label">Inherited from the video (edit under “Tags”)</span>
               <div className="pr-tagrow" role="list">{videoTags.map((t) => <span key={t} role="listitem" className="pr-tag inh">#{t}</span>)}</div>
             </div>)}
           <TagInput label="Item tags" inputLabel={`Add a tag to ${loop.name}`} testId="tag-editor" tags={loop.tags ?? []} vocab={vocab} also={videoTags}

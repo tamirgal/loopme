@@ -270,7 +270,7 @@ def check(browser, base, directory):
 
     video = base + "#/video/aaaaaaaaaaa?sim=1"
     page.goto(video)
-    page.get_by_role("button", name="Artist & tags").click()
+    page.get_by_role("button", name="Tags and artist for this video").click()
     artist = page.get_by_test_id("artist-input")
     artist.fill("Cordy")
     artist.press("Enter")
@@ -378,7 +378,7 @@ def check(browser, base, directory):
     dialog.get_by_role("button", name="Delete list").click()
     expect(page.get_by_role("heading", name="My lists")).to_be_visible()
     page.goto(video)
-    page.get_by_role("button", name="Artist & tags").click()
+    page.get_by_role("button", name="Tags and artist for this video").click()
     page.get_by_role("button", name="More actions for").click()
     page.get_by_test_id("loop-edit-toggle").click()
     page.get_by_role("textbox", name="Notes for Loop 1").fill("soft attack")

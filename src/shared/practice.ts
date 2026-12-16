@@ -27,6 +27,8 @@ export interface PracticeVideo {
   videoId: string;
   title: string;
   channel: string;
+  /** Calendar date shown on YouTube, recorded as YYYY-MM-DD. */
+  youtubeDate?: string;
   /** Optional, editable performer — distinct from the uploader (`channel`). Older records have none. */
   artist?: string;
   /** Optional video-level tags (normalised). Every loop/bookmark of this video — existing and future — inherits them dynamically; never copied into the items. */
@@ -61,6 +63,9 @@ export interface ShelfItem {
   /** Whether the last item is a loop or a point, so the card can label it correctly. */
   lastKind: 'loop' | 'point' | '';
   noteSnippet: string;
+  createdAt: string;
+  updatedAt: string;
+  youtubeDate?: string;
   lastOpenedAt: string;
 }
 
@@ -396,6 +401,9 @@ export function shelfItem(v: PracticeVideo): ShelfItem {
     lastLoopName: last?.name ?? '',
     lastKind: last ? (isPoint(last) ? 'point' : 'loop') : '',
     noteSnippet: note.length > 90 ? `${note.slice(0, 89)}…` : note,
+    createdAt: v.createdAt,
+    updatedAt: v.updatedAt,
+    youtubeDate: v.youtubeDate,
     lastOpenedAt: v.lastOpenedAt,
   };
 }

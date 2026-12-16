@@ -691,14 +691,22 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-home .pr-counts { margin: 0 0 8px; }
 .pr-home .pr-shelf { grid-template-columns: minmax(0,1fr); gap: 0; }
 .pr-home .pr-card { border: 0; border-bottom: 1px solid var(--panel-line); border-radius: 0; background: transparent; }
-.pr-home .pr-card-main { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 14px; padding: 12px 40px 12px 0; }
+.pr-home .pr-card-main { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 14px; padding: 12px 48px 12px 0; }
 .pr-home .pr-card-main img { width: clamp(92px,11vw,144px); grid-row: span 2; }
 .pr-home .pr-card-body { gap: 2px; }
 .pr-resume-action { grid-column: 2; font-size: 13px; color: var(--time); }
-.pr-card-menu { position: absolute; top: 4px; right: 4px; }
-.pr-card-menu summary { list-style: none; text-align: center; cursor: pointer; width: 36px; line-height: 36px; }
-.pr-card-menu summary::-webkit-details-marker { display: none; }
-.pr-card-menu button { position: absolute; right: 0; white-space: nowrap; }
+.pr button.pr-card-menu { position: absolute; top: 4px; right: 0; width: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink2); }
+.pr button.pr-card-menu:is(:hover, [aria-expanded="true"]) { background: var(--field-soft); color: var(--ink); }
+.pr button.pr-card-menu:focus-visible { outline-offset: -3px; }
+.pr-video-dates { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; padding: 6px 10px 10px; border-bottom: 1px solid var(--panel-line); font-size: 13px; }
+.pr-video-dates dt { color: var(--ink2); }
+.pr-video-dates dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.pr-video-date-form { padding: 0 6px 4px; font-size: 13px; }
+.pr-video-date-form a { display: inline-flex; align-items: center; min-height: 44px; color: var(--time); }
+.pr-video-date-form label { display: grid; gap: 4px; }
+.pr-video-date-form input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; }
+.pr-video-date-form footer { margin-top: 10px; }
+.pr-video-date-form button { min-height: 44px; }
 .pr-recent-toggle { display: none; }
 .pr-backup { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 6px; border-top: 1px solid var(--panel-line); margin-top: 18px; padding-top: 12px; }
 .pr-backup h2 { font-size: 16px; line-height: 1.4; text-transform: none; letter-spacing: -.03em; color: var(--ink); }
@@ -719,7 +727,6 @@ html:has(.pr) { background: var(--paper-root); }
   .pr-intro .pr-open-row { grid-template-columns: minmax(0,1fr); gap: 6px; }
   .pr-recent.populated { order: -1; margin-bottom: 14px; }
   .pr-home .pr-card-main img { width: 80px; }
-  .pr-card-menu summary { width: 44px; line-height: 44px; }
   .pr-home .pr-shelf:not(.expanded) > li:nth-child(n+2) { display: none; }
   .pr .pr-recent-toggle { display: block; background: transparent; border: 0; padding: 4px; color: var(--time); }
   .pr-backup { grid-template-columns: minmax(0,1fr); gap: 8px; }
@@ -1132,7 +1139,13 @@ dialog.pr-new-video { width: min(28rem, 90vw); box-sizing: border-box; padding: 
 .pr button.pr-loop-star[aria-pressed="true"] { color: var(--time); }
 
 .pr .pr-channel-link, .pr-shelf-channel a { color: inherit; text-decoration: underline; text-underline-offset: .18em; }
-.pr-shelf-search { margin-bottom: 8px; }
+.pr-shelf-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 8px; }
+.pr-shelf-tools input[type="search"] { padding-inline-end: 8px; }
+.pr-shelf-sort { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .pr-shelf-tools { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pr-shelf-sort { justify-content: space-between; margin-inline-start: 0; }
+}
 .pr-shelf-channel { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; color: var(--ink2); font-size: 14px; }
 .pr .pr-resume-link { color: inherit; text-decoration: none; }
 .pr-resume-link::after { content: ''; position: absolute; inset: 0; }

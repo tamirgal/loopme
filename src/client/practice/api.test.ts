@@ -89,3 +89,16 @@ it('restores a version 1 record with an older UTC offset spelling', async () => 
   await importBackup({ format: 'LoopMe', version: 1, videos: [record], items: [] }, () => true);
   expect((await exportBackup()).videos).toContainEqual(record);
 });
+
+it('records a calendar date, rejects invalid dates and restores it from a backup', async () => {
+  const id = 'ddddddddddd';
+  await api.open(id);
+  await api.setYouTubeDate(id, '2020-02-29');
+  await expect(api.setYouTubeDate(id, '2023-02-29')).rejects.toThrow();
+  const backup = JSON.parse(JSON.stringify(await exportBackup()));
+  await api.forget(id);
+  await importBackup(backup, () => true);
+  expect((await api.shelf()).find(video => video.videoId === id)?.youtubeDate).toBe('2020-02-29');
+  await api.setYouTubeDate(id, undefined);
+  expect((await api.video(id)).youtubeDate).toBeUndefined();
+});

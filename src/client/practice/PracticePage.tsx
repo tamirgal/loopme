@@ -1,4 +1,5 @@
 import { useAnchoredDialog } from './useAnchoredDialog';
+import { ShelfVideoOptions } from './ShelfVideoOptions';
 import { VideoCredits, shelfUrl } from './CreditLink';
 import { LoopStar } from './LoopStar';
 import { OpenVideoForm } from './OpenVideoForm';
@@ -50,11 +51,28 @@ export function countsLabel(loops: number, points: number): string {
 
 const SearchIcon = () => (<svg className="pr-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M15.5 15.5 21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>);
 
+const shelfSortOptions = [
+  ['lastOpenedAt', 'Last opened'],
+  ['createdAt', 'Added'],
+  ['updatedAt', 'Updated'],
+  ['youtubeDate', 'YouTube date'],
+] as const;
+const shelfSortKey = namespace + ':shelf:sort';
+const shelfSort = (value: string | null) => shelfSortOptions.find(([key]) => key === value)?.[0] ?? 'lastOpenedAt';
+const shelfTimestamp = (date?: string) => date ? Date.parse(date) : -Infinity;
+
 function Landing({ navigate, params }: { navigate: (p: string) => void; params: URLSearchParams }) {
   const [shelf, setShelf] = useState<ShelfItem[] | null>(null);
   const [shelfError, setShelfError] = useState('');
   const [lib, setLib] = useState<LibraryEntry[] | null>(null);
   const [libQ, setLibQ] = useState('');
+  const [sort, setSort] = useState(() => {
+    try { return shelfSort(localStorage.getItem(shelfSortKey) ?? sessionStorage.getItem(shelfSortKey)); }
+    catch { return shelfSort(null); }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(shelfSortKey, sort); } catch { /* Sorting still works in memory. */ }
+  }, [sort]);
   const credit = (params.get('credit') ?? params.get('channel') ?? '').trim();
   const search = params.get('search') ?? '';
   const shelfHeading = useRef<HTMLHeadingElement>(null);
@@ -66,6 +84,10 @@ function Landing({ navigate, params }: { navigate: (p: string) => void; params: 
     const text = [video.title, video.artist, video.channel, video.videoId].join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   });
+  // The shelf API supplies last-opened order, which is also the tie-break for dates.
+  if (sort !== 'lastOpenedAt') {
+    visibleVideos.sort((a, b) => shelfTimestamp(b[sort]) - shelfTimestamp(a[sort]) || 0);
+  }
   function updateSearch(value: string) {
     const oldURL = location.href;
     history.replaceState(history.state, '', shelfUrl(credit, value));
@@ -102,11 +124,19 @@ function Landing({ navigate, params }: { navigate: (p: string) => void; params: 
       <section className={shelf?.length ? "pr-recent populated" : "pr-recent"} aria-labelledby="pr-shelf-h">
         <h2 id="pr-shelf-h" tabIndex={-1} ref={shelfHeading}>Continue practicing</h2>
         {(!!shelf?.length || filtering) && <>
-          <label className="pr-field pr-shelf-search">
-            <SearchIcon />
-            <input type="search" placeholder="Search by title, performer or channel" aria-label="Search saved videos"
-              value={search} onChange={event => updateSearch(event.target.value)} />
-          </label>
+          <div className="pr-shelf-tools">
+            <label className="pr-field">
+              <SearchIcon />
+              <input type="search" placeholder="Search videos" aria-label="Search saved videos"
+                title="Search by title, performer or channel" value={search}
+                onChange={event => updateSearch(event.target.value)} />
+            </label>
+            <div className="pr-lib-sort pr-shelf-sort" role="group" aria-label="Sort videos, newest first">
+              {shelfSortOptions.map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={sort === key} onClick={() => setSort(key)}>{label}</button>
+              ))}
+            </div>
+          </div>
           {credit && <div className="pr-shelf-channel"><span>Performer or channel · <b>{credit}</b></span>
             <a href={shelfUrl('', search)} aria-label="Clear credit filter">Clear</a></div>}
         </>}
@@ -132,14 +162,17 @@ function Landing({ navigate, params }: { navigate: (p: string) => void; params: 
                 </span>
                 <strong className="pr-resume-action">{s.lastPositionMs >= 1000 ? `▶ Resume at ${fmtTime(s.lastPositionMs)}` : '▶ Start lesson'}</strong>
               </div>
-              <details className="pr-card-menu"><summary aria-label={`Options for ${s.title}`}>⋯</summary>
-              <button aria-label={`Remove ${s.title} from the shelf`} title="Remove from shelf (loops are deleted with it)"
-                onClick={() => { if (confirm(`Remove “${s.title}” and its ${countsLabel(s.loopCount, s.pointCount)} from LoopMe?`)) void practiceApi.forget(s.videoId).then(refreshLibrary).catch(e => setShelfError(e.message)); }}>Remove video</button></details>
+              <ShelfVideoOptions video={s} onDateSaved={updated => setShelf(current => current?.map(video =>
+                video.videoId === updated.videoId ? { ...video, youtubeDate: updated.youtubeDate, updatedAt: updated.updatedAt } : video
+              ) ?? null)} onRemove={() => {
+                if (confirm(`Remove “${s.title}” and its ${countsLabel(s.loopCount, s.pointCount)} from LoopMe?`))
+                  void practiceApi.forget(s.videoId).then(refreshLibrary).catch(e => setShelfError(e.message));
+              }} />
             </li>
           ))}
         </ul>
         {!filtering && (shelf?.length ?? 0) > 1 && <button className="pr-recent-toggle" aria-expanded={allRecent} onClick={() => setAllRecent(!allRecent)}>
-          {allRecent ? 'Show latest only' : `Show all ${shelf!.length} videos`}
+          {allRecent ? 'Show one video' : `Show all ${shelf!.length} videos`}
         </button>}
       </section>
       <aside className="pr-home-library" aria-label="Library tools">

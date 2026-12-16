@@ -7,6 +7,7 @@ import type { Decision } from './engine';
 import { ruleLabel } from '../routines';
 import { routineItemSchema } from '../routineSchema';
 function describe(value: Value, field?: string) {
+  if (field === 'youtubeDate' && value === false) return 'No publish date';
   if (field === 'starred') return value ? 'Starred' : 'Unstarred';
   if (field === 'loopSkip') return value ? 'Skip' : 'Play';
   if (field === 'loopSpeed' || field === 'listSpeed') return value === false ? (field === 'loopSpeed' ? 'Use list speed' : '1×') : Number(value) / 100 + '×';
@@ -45,6 +46,7 @@ const groupNames: Record<string, string> = {
   channel: 'Channels',
   artist: 'Artists',
   durationMs: 'Duration',
+  youtubeDate: 'YouTube publish dates',
 };
 type Pick = { index: number; manual: boolean };
 function canKeepBoth(c: Conflict) {

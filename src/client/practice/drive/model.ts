@@ -19,6 +19,7 @@ type Field =
   | 'title'
   | 'channel'
   | 'artist'
+  | 'youtubeDate'
   | 'durationMs'
   | 'lastOpenedAt'
   | 'createdAt'
@@ -50,6 +51,7 @@ const pathSchema = z.tuple(
       'title',
       'channel',
       'artist',
+      'youtubeDate',
       'durationMs',
       'lastOpenedAt',
       'createdAt',
@@ -98,7 +100,7 @@ export function validateBatch(raw: unknown): Batch {
     const [, item, field, tag] = p,
       value = w.value;
     const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing', 'starred'];
-    const videoFields = ['lastOpenedAt', 'present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
+    const videoFields = ['youtubeDate', 'lastOpenedAt', 'present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
     let valid =
       (isListEntity(p[0])
         ? item === null &&
@@ -129,6 +131,7 @@ export function validateBatch(raw: unknown): Batch {
     else if (field === 'present' || field === 'starred') valid &&= typeof value === 'boolean';
     else if (field === 'timing')
       valid &&= Array.isArray(value) && (value[1] === null || value[1] - value[0] >= MIN_LOOP_MS);
+    else if (field === 'youtubeDate') valid &&= value === false || z.iso.date().safeParse(value).success;
     else if (field === 'durationMs') valid &&= typeof value === 'number';
     else if (field === 'createdAt' || field === 'lastOpenedAt')
       valid &&= typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -160,6 +163,7 @@ export function project(b: Backup): Projection {
       put('channel', row.channel);
       put('durationMs', row.durationMs);
       put('artist', row.artist ?? '');
+      if (row.youtubeDate) put('youtubeDate', row.youtubeDate);
     }
   }
   for (const list of b.lists ?? []) {
@@ -195,7 +199,7 @@ export function makeBatch(
     if (same(value, before.get(key))) continue;
     const [video, item, field] = pathOf(key);
     const present = keyOf(video, item, 'present');
-    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed' && field !== 'loopSkip' && field !== 'starred')
+    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed' && field !== 'loopSkip' && field !== 'starred' && field !== 'youtubeDate')
       continue;
     if (field === 'lastOpenedAt') {
       // A visit neither restores a deleted video nor supersedes a newer visit.
@@ -348,6 +352,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
       const lastOpenedAt = visits.reduce<string>((latest, visit) =>
         Date.parse(String(visit)) > Date.parse(latest) ? String(visit) : latest,
         String(get('lastOpenedAt') ?? createdAt));
+      const youtubeDate = get('youtubeDate');
       videos.push({
         ...defaults,
         ...old,
@@ -357,6 +362,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
         title: get('title') as string,
         channel: get('channel') as string,
         durationMs: get('durationMs') as number,
+        youtubeDate: typeof youtubeDate === 'string' ? youtubeDate : undefined,
         artist: (get('artist') as string) || undefined,
         tags: list,
         tagsRev: same([...(old?.tags ?? [])].sort(), list ?? [])
@@ -417,7 +423,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
         ? 'Too many tags. Choose one to remove.'
         : field === 'present'
           ? 'deletion'
-          : field);
+          : field === 'youtubeDate' ? 'YouTube publish date' : field);
   }
   return {
     backup: {

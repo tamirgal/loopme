@@ -52,13 +52,13 @@ export function planRecovery(
       continue;
     }
     if (Date.parse(v.lastOpenedAt) > Date.parse(dest.lastOpenedAt)) dest.lastOpenedAt = v.lastOpenedAt;
-    for (const field of ['title', 'channel', 'artist', 'durationMs', 'tags'] as const) {
+    for (const field of ['title', 'channel', 'artist', 'durationMs', 'tags', 'youtubeDate'] as const) {
       if (same(v[field], dest[field])) continue;
       const id = JSON.stringify([v.videoId, null, field]);
       const locked = conflicted.has(key(v.videoId, ''));
       rows.push({
         id,
-        label: label + ' · ' + field,
+        label: label + ' · ' + (field === 'youtubeDate' ? 'YouTube publish date' : field),
         local: JSON.stringify(v[field] ?? ''),
         remote: JSON.stringify(dest[field] ?? ''),
         addition: false,

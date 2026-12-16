@@ -24,7 +24,7 @@ const range = z.object({ startMs: ms.nullable(), endMs: ms.nullable(), enabled: 
   .refine(r => !r.enabled || (r.startMs !== null && r.endMs !== null && r.endMs - r.startMs >= MIN_LOOP_MS));
 const videoSchema = z.object({
   videoId: vid, title: z.string(), channel: z.string(), artist: z.string().optional(), tags,
-  tagsRev: ms.optional(), durationMs: ms, lastPositionMs: ms, speed: z.number().finite().positive(),
+  youtubeDate: z.iso.date().optional(), tagsRev: ms.optional(), durationMs: ms, lastPositionMs: ms, speed: z.number().finite().positive(),
   range, lastLoopId: z.string().nullable(), createdAt: date, updatedAt: date, lastOpenedAt: date,
 }).strict();
 const itemSchema = z.object({
@@ -246,6 +246,13 @@ export const practiceApi = {
     await tx.objectStore('videos').put(next);
     return next;
   }, Object.keys(body).some(key => ['title','channel','durationMs','artist','tags'].includes(key))),
+  setYouTubeDate: (id: string, youtubeDate: string | undefined) => transaction('readwrite', async tx => {
+    const video = await required(tx, id);
+    if (video.youtubeDate === youtubeDate) return video;
+    const next = videoSchema.parse({ ...video, youtubeDate, updatedAt: now() });
+    await tx.objectStore('videos').put(next);
+    return next;
+  }),
   addLoop: (id: string, body: { startMs: number; endMs?: number | null; name?: string; notes?: string }) => transaction('readwrite', async tx => {
     const v = await hydrated(tx,await required(tx,id));
     const endMs = body.endMs ?? null;

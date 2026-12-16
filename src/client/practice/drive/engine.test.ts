@@ -69,6 +69,28 @@ async function client(drive: MockDrive) {
   };
 }
 describe('independent clients with shared mock Google Drive', () => {
+  it('syncs recorded YouTube dates, reviews concurrent edits and syncs clearing', async () => {
+    const drive = new MockDrive();
+    const a = await client(drive), b = await client(drive);
+    await a.seed();
+    await a.edit(library => { library.videos[0].youtubeDate = '2020-02-29'; });
+    await a.sync();
+    await b.sync();
+    expect((await b.read()).videos[0].youtubeDate).toBe('2020-02-29');
+
+    await a.edit(library => { library.videos[0].youtubeDate = '2020-03-01'; });
+    await b.edit(library => { library.videos[0].youtubeDate = undefined; });
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    const conflict = (await a.store.state())!.conflicts.find(c => pathOf(c.key)[2] === 'youtubeDate')!;
+    expect(conflict.values).toEqual(expect.arrayContaining([false, '2020-03-01']));
+    await resolveMany(a.store, a.session, [{ conflict, choice: false }]);
+    await a.sync();
+    await b.sync();
+    expect((await b.read()).videos[0].youtubeDate).toBeUndefined();
+    expect((await b.store.state())!.conflicts).toHaveLength(0);
+  });
   it('confirms a saved edit during feed lag and rechecks it after a reload', async () => {
     const drive = new MockDrive();
     const inventory = drive.list;
@@ -546,6 +568,7 @@ describe('compacted Drive generations', () => {
     await sync(b);
     await b.edit((l) => {
       l.videos[0].lastOpenedAt = '2031-06-01T12:00:00.000Z';
+      l.videos[0].youtubeDate = '2020-02-29';
       l.items[0].notes = 'offline';
       l.items.push({ ...l.items[0], id: 'extra', name: 'device only' });
     });
@@ -561,7 +584,10 @@ describe('compacted Drive generations', () => {
     expect(drive.revision).toBe(revision);
     expect((await b.read()).items).toHaveLength(2);
     const review = await previewRecovery(b.store, drive, b.session);
-    const choices = { [JSON.stringify([videoId, 'verse'])]: 'both' as const };
+    const choices = {
+      [JSON.stringify([videoId, 'verse'])]: 'both',
+      [JSON.stringify([videoId, null, 'youtubeDate'])]: 'device',
+    } as const;
     await applyRecovery(b.store, drive, b.session, signal, review, choices, async () => {});
     expect((await b.read()).videos[0].lastOpenedAt).toBe('2031-06-01T12:00:00.000Z');
     const restored = (await b.read()).items;
@@ -569,6 +595,7 @@ describe('compacted Drive generations', () => {
     expect(restored.some((i) => i.id === 'extra')).toBe(false);
     const fresh = await client(legacy);
     await sync(fresh);
+    expect((await fresh.read()).videos[0].youtubeDate).toBe('2020-02-29');
     expect((await fresh.read()).items.find(item => item.id === 'verse')?.starred).toBe(true);
     expect((await fresh.read()).items.map((i) => i.notes).sort()).toEqual(['laptop', 'offline']);
     await expect(drive.swap(oldHead.revision, oldHead.head)).rejects.toThrow('Precondition');
@@ -724,6 +751,7 @@ describe('compacted Drive generations', () => {
     });
     const origin = await client(drive);
     await origin.seed();
+    await origin.edit(library => { library.videos[0].youtubeDate = '2020-02-29'; });
     await origin.sync();
     const key = JSON.stringify([videoId, 'verse', 'notes']);
     let parent = [...drive.files.values()][0].id;
@@ -749,7 +777,9 @@ describe('compacted Drive generations', () => {
     const fresh = await client(accelerated);
     await fresh.sync();
     expect(reads).toBe(0);
-    expect((await fresh.read()).items[0].notes).toBe('Revision 255');
+    const restored = await fresh.read();
+    expect(restored.items[0].notes).toBe('Revision 255');
+    expect(restored.videos[0].youtubeDate).toBe('2020-02-29');
     bodies.set(catalog[0].id, '{}');
     const another = await client(drive);
     await another.sync();

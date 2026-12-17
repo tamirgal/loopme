@@ -449,7 +449,7 @@ export function ScoreEditor({
   function visitEvent(n?: ScoreNote) {
     if (!n) return;
     choosePitch(n);
-    if ((!advancing || !follow) && (n.at < start || n.at >= stop)) panTo(n.at - span / 2);
+    move(n.at, true);
     if (isPitched(n)) audition(n.midi, true);
   }
   const clamp = (ms: number) => Math.max(loop.startMs, Math.min(end, Math.round(ms)));
@@ -660,10 +660,11 @@ export function ScoreEditor({
     if (enabled) reveal(cursor);
     try { localStorage.setItem(followKey, enabled ? 'on' : 'off'); } catch { /* Session setting still applies. */ }
   }
-  function move(ms: number) {
+  function move(ms: number, revealPosition = follow) {
     excerpt.current = null; audio.stop(); setChordTime(null);
-    if (follow) reveal(clamp(ms));
-    seek(clamp(ms));
+    const at = clamp(ms);
+    if (revealPosition) reveal(at);
+    seek(at);
   }
   const snapPoints = useMemo(() => snapMode === 'note'
     ? [...new Set(notes.filter(isPitched).map(note => note.at))].sort((a, b) => a - b)
@@ -1053,10 +1054,7 @@ export function ScoreEditor({
           selected={ids} multi={multi} setSelected={selectEvents}
           edit={({ ids, action, amount, snappedRelease }) => void editGroup(action, amount, ids, snappedRelease)}
           audition={midi => audition(midi, true)}
-          select={(n) => {
-            choosePitch(n);
-            if (isPitched(n)) audition(n.midi);
-          }}
+          select={visitEvent}
           seek={manualMove}
         />
         {ids.length > 0 && <div className="sc-group-edit" role="group" aria-label="Edit selected events">

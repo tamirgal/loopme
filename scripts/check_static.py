@@ -119,7 +119,7 @@ def check_break_entry(browser, base):
         drag_to_pitch("C4")
         drag_to_pitch("D4")
         event.click()
-        expect(head).to_have_value("1000")
+        expect(head).to_have_value(timestamp.split()[0])
         event.press("Space")
         page.wait_for_function("""at => {
             const player = window.__practiceSim.adapter;
@@ -134,7 +134,7 @@ def check_break_entry(browser, base):
         editor.get_by_role("button", name="Undo", exact=True).click()
         expect(event).to_have_attribute("aria-label", "Break at " + timestamp)
         second.click()
-        expect(head).to_have_value("1000")
+        expect(head).to_have_value(timestamp.split()[0])
         # Holding the next break keeps the current event selected until release.
         first = breaks.first
         selected_tools = editor.get_by_role("group", name="Selected event", exact=True)
@@ -148,7 +148,7 @@ def check_break_entry(browser, base):
         page.mouse.up()
         expect(first).to_have_attribute("aria-pressed", "true")
         expect(build_chord).to_be_visible()
-        expect(head).to_have_value("1000")
+        expect(head).to_have_value(str(first_ms))
         key.click()
         expect(editor.locator(".sc-tone:not([data-rest])")).to_have_count(1)
         expect(key).to_have_attribute("aria-pressed", "true")
@@ -160,7 +160,7 @@ def check_break_entry(browser, base):
         expect(event).to_have_attribute("aria-label", "C4 at " + timestamp)
         editor.get_by_role("button", name="D4", exact=True).click()
         expect(editor.get_by_role("button", name="D4 at " + timestamp, exact=True)).to_be_visible()
-        expect(head).to_have_value("1000")
+        expect(head).to_have_value(timestamp.split()[0])
         selected_tools.get_by_role("button", name="Finish chord").click()
         editor.get_by_role("button", name="Undo", exact=True).click()
         expect(editor.get_by_role("button", name="D4 at " + timestamp, exact=True)).to_have_count(0)
@@ -172,7 +172,7 @@ def check_break_entry(browser, base):
         expect(editor.get_by_role("button", name="Play video", exact=True)).to_be_visible()
         key.click()
         editor.get_by_role("button", name="D4", exact=True).click()
-        # Step directly from instrument input, keeping focus and the video clock parked.
+        # Step directly from instrument input while keeping keyboard focus.
         key.press("ArrowLeft")
         expect(editor.locator(".sc-event-strip [aria-current=step]")).to_have_text("𝄽")
         expect(editor.get_by_role("button", name="Previous event")).to_have_attribute("aria-disabled", "true")
@@ -185,7 +185,7 @@ def check_break_entry(browser, base):
         editor.get_by_role("button", name="Previous event").click()
         key.click()
         editor.get_by_role("button", name="Next event").click()
-        expect(head).to_have_value("1000")
+        expect(head).to_have_value(timestamp.split()[0])
         editor.get_by_role("button", name="Hear it", exact=True).click()
         tone = editor.get_by_role("button", name="D4 at " + timestamp, exact=True)
         expect(tone).to_be_visible()
@@ -235,8 +235,10 @@ def check_score_resize(browser, base):
             eighth = value.get_by_role("button", name="Eighth note", exact=True)
             quarter = value.get_by_role("button", name="Quarter note", exact=True)
             expect(value).to_have_count(0)
-            forward.click()
-            forward.click()
+            expect(head).to_have_value("2000")
+            for _ in range(3):
+                forward.click()
+            expect(head).to_have_value("5000")
             add_bar.click()
             expect(editor.get_by_role("group", name="Barlines").get_by_role("button")).to_have_count(2)
             c.press("Enter")
@@ -574,7 +576,7 @@ def check_free_time_score(browser, base):
             expect(tones.filter(has_text=pitch)).to_have_attribute("aria-label", f"{pitch} at 1000 milliseconds")
         expect(score.get_by_role("button", name="C4", exact=True)).to_have_attribute("aria-pressed", "true")
         expect(selected_g).to_have_attribute("aria-current", "step")
-        expect(playhead).to_have_value("2250")
+        expect(playhead).to_have_value("1000")
         score.get_by_role("button", name="Finish chord").click()
         expect(selected_g).to_have_attribute("aria-current", "step")
         undo.click()
@@ -644,9 +646,8 @@ def check_free_time_score(browser, base):
         page.get_by_role("button", name="Show score", exact=True).click()
         page.get_by_role("button", name="Edit score").click()
         expect(tones).to_have_count(3)
-        parked = playhead.input_value()
         g.click()
-        expect(playhead).to_have_value(parked)
+        expect(playhead).to_have_value("1000")
         score.get_by_role("button", name="Go to loop start").click()
         score.get_by_role("button", name="Forward 20 milliseconds").click()
         score.get_by_role("button", name="Start at playhead").click()
@@ -1076,7 +1077,7 @@ def check_guitar_playback_layout(browser, base):
             editor.get_by_role("button", name="Select G♭4 at 0:02.200", exact=True).click()
             editor.get_by_role("button", name="Next event", exact=True).click()
             expect(fret).to_have_attribute("aria-pressed", "true")
-            expect(head).to_have_value("1000")
+            expect(head).to_have_value("2400")
             editor.get_by_label("Notation speed").select_option("0.25")
             page.evaluate("""() => {
                 const player = window.__practiceSim.adapter;
@@ -1201,8 +1202,15 @@ def check_pickup_and_ending(browser, base):
                 expect(panel.get_by_role("button", name=re.compile(r"^G4, .*tied"))).to_be_visible()
             expect(editor.get_by_role("button", name="Seek to automatic score end")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            page.evaluate("window.__practiceSim.adapter.seek(750)")
-            editor.get_by_role("button", name="Select A4 at 0:00.750", exact=True).click()
+            later = editor.get_by_role("button", name="Select G4 at 0:04.750", exact=True)
+            later.click()
+            expect(editor.get_by_role("slider", name="Score playhead")).to_have_value("4750")
+            assert page.evaluate("window.__practiceSim.adapter.getTimeMs()") == 4750
+            expect(reader.locator('[data-lit="true"][aria-label^="G4,"]')).to_have_count(2)
+            later.press("ArrowLeft")
+            expect(editor.get_by_role("slider", name="Score playhead")).to_have_value("750")
+            assert page.evaluate("window.__practiceSim.adapter.getTimeMs()") == 750
+            expect(reader.locator('[data-lit="true"][aria-label^="A4,"]')).to_have_count(2)
             editor.get_by_role("button", name="Piano", exact=True).click()
             editor.get_by_role("button", name="Add grace notes", exact=True).click()
             for pitch in ("C4", "D4"):

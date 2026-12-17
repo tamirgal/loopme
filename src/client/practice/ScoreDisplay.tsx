@@ -19,7 +19,7 @@ export function useScoreDisplay(videoId: string, loopId: string | undefined, has
     } catch {
       /* Storage may be unavailable. */
     }
-    return 'Under';
+    return 'Beside';
   });
   const [viewChoices, setViewChoices] = useState(() => new Map<string, ScoreView[]>());
   const viewKey = storageKey + ':views:' + JSON.stringify([videoId, loopId]);

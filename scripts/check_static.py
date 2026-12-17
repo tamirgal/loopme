@@ -792,6 +792,20 @@ def check_guitar_playback_layout(browser, base):
                 show.click()
             for name in ("Staff score", "Guitar tab score", "Fretboard score"):
                 expect(reader.get_by_role("region", name=name, exact=True)).to_be_visible()
+            settings = page.get_by_role("button", name="Score display settings", exact=True)
+            settings.click()
+            picker = page.locator(".score-picker")
+            expect(picker.get_by_role("button", name="Beside", exact=True)).to_have_attribute("aria-pressed", "true")
+            settings.press("Escape")
+            if width == 320:
+                assert reader.evaluate("el => el.previousElementSibling.classList.contains('pr-video')")
+            else:
+                assert reader.evaluate("""el => {
+                    const video = document.querySelector('.pr-stage > .pr-video').getBoundingClientRect();
+                    const score = el.getBoundingClientRect();
+                    return score.left > video.right && Math.abs(score.top - video.top) < 2;
+                }"""), "The default score should sit beside the video on desktop"
+            set_score_options(page, placement="Under")
             for view, selector in (("Guitar tab", ".sc-playback-tab"), ("Fretboard", ".sc-playback-fretboard")):
                 set_score_options(page, view=view)
                 drawing = reader.locator(selector)

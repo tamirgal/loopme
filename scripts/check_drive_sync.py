@@ -691,8 +691,10 @@ def run(browser, url, trial=False, benchmark=False):
         expect(phone_bar).to_be_visible(timeout=35000)
         phone_bar.click()
         phone.get_by_label("Beat 2 subdivision", exact=True).select_option("3")
+        phone.get_by_label("Beat 1 subdivision", exact=True).select_option("8")
         laptop.get_by_role("button", name="Select barline 1 at 0:01.0", exact=True).click()
         expect(laptop.get_by_label("Beat 2 subdivision", exact=True)).to_have_value("3", timeout=35000)
+        expect(laptop.get_by_label("Beat 1 subdivision", exact=True)).to_have_value("8", timeout=35000)
         phone.get_by_role("button", name="Delete barline", exact=True).click()
         expect(laptop.get_by_role("button", name="Select barline 1 at 0:01.0", exact=True)).to_have_count(0, timeout=35000)
         # Chord and text cues at the same instant are independent edits across devices.

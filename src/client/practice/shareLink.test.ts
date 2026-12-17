@@ -16,7 +16,7 @@ it('round-trips compact records, Unicode, arbitrary imported IDs and date format
         { id: crypto.randomUUID(), at: 251, release: null, midi: null, cue: { kind: 'chord', text: 'D♭maj7/F' } },
         { id: crypto.randomUUID(), at: 251, release: 390, midi: null, cue: { kind: 'text', text: 'Let it ring 🎸' } },
         { id: crypto.randomUUID(), at: 100, release: null, midi: null, keySignature: 'E♭ major' },
-        { id: crypto.randomUUID(), at: 250, release: null, midi: null, bar: { meter: '4/4', tuplets: [0, 3, 5, 0], pickup: { at: 200, slots: 2 } } },
+        { id: crypto.randomUUID(), at: 250, release: null, midi: null, bar: { meter: '4/4', tuplets: [8, 3, 5, 0], pickup: { at: 200, slots: 2 } } },
         { id: crypto.randomUUID(), at: 602, release: null, midi: null, bar: { meter: '6/8', tuplets: [] } },
         { id: crypto.randomUUID(), at: 400, release: 500, midi: null }] },
       { ...base, id: 'cue/01', videoId: 'bbbbbbbbbbb' }] });

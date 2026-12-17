@@ -1257,6 +1257,89 @@ def check_pickup_and_ending(browser, base):
                     expect(score.get_by_role("group", name="Grace notes C4, D4", exact=True)).to_have_count(2)
 
 
+def check_thirty_seconds(browser, base):
+    stamp = "2026-01-01T00:00:00Z"
+    video_id = "aaaaaaaaaaa"
+    video = dict(videoId=video_id, title="32nd-note study", channel="Practice", durationMs=0,
+                 lastPositionMs=0, speed=1, range=dict(startMs=None, endMs=None, enabled=False),
+                 lastLoopId=None, createdAt=stamp, updatedAt=stamp, lastOpenedAt=stamp)
+    score = [dict(id=str(UUID(int=i, version=4)), at=at, midi=None, release=None,
+                  bar=dict(meter="4/4", tuplets=[])) for i, at in enumerate((1000, 3000), 1)]
+    pitches = [(750, 69), (1248, 70), (1316, 69), (1374, 67), (1435, 64)]
+    score += [dict(id=str(UUID(int=i, version=4)), at=at, midi=midi,
+                   release=1500 if i == 7 else None, string=1, fret=midi-59)
+              for i, (at, midi) in enumerate(pitches, 3)]
+    item = dict(videoId=video_id, id="fine-grid", name="32nd-note study", notes="", startMs=500, endMs=3000,
+                createdAt=stamp, updatedAt=stamp, score=score)
+    for width in (320, 1728):
+        with browser.new_context(viewport={"width": width, "height": 900}) as context:
+            page = context.new_page()
+            page.goto(base + "#/")
+            enable_youtube(page)
+            page.locator('input[type=file]').set_input_files(dict(name="fine-grid.json", mimeType="application/json",
+                buffer=json.dumps(dict(format="LoopMe", version=6, videos=[video], items=[item])).encode()))
+            expect(page.get_by_text("Restored 1 videos and 1 items.")).to_be_visible()
+            page.goto(base + "#/video/" + video_id + "?sim=1")
+            row = page.get_by_test_id("loop-row").locator(".pr-loop-row")
+            row.click()
+            if width == 320:
+                page.get_by_role("button", name="Show score", exact=True).click()
+            page.get_by_role("button", name="Edit score", exact=True).click()
+            editor = page.get_by_role("region", name="Free-time score")
+            bars = editor.get_by_role("region", name="Bars")
+            barline = bars.get_by_role("button", name=re.compile(r"^Select barline 1 at"))
+            barline.click()
+            beat = bars.get_by_label("Beat 1 subdivision")
+            attacks = editor.locator(".sc-tone:not([data-rest])")
+            expect(attacks).to_have_count(5)
+            timings = attacks.evaluate_all("notes => notes.map(note => note.getAttribute('aria-label'))")
+            beat.select_option(label="32nd notes")
+            preview = bars.locator(".sc-bar-staff")
+            expect(preview.get_by_role("button", name="A4, eighth, tied", exact=True)).to_be_visible()
+            expect(preview.get_by_role("button", name=re.compile("thirty-second$"))).to_have_count(4)
+            beams = preview.locator('g:has(> path[stroke-width="3.6"]) > path')
+            expect(beams).to_have_count(3)
+            assert attacks.evaluate_all("notes => notes.map(note => note.getAttribute('aria-label'))") == timings
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            reader = page.get_by_role("region", name="Playback score")
+            for name in ("Staff score", "Guitar tab score"):
+                view = reader.get_by_role("region", name=name, exact=True)
+                expect(view.get_by_role("button", name=re.compile("thirty-second$"))).to_have_count(4)
+            page.reload()
+            row.click()
+            page.get_by_role("button", name="Edit score", exact=True).click()
+            barline.click()
+            expect(beat).to_have_value("8")
+            if width == 1728:
+                editor.get_by_label("Notation speed").select_option("0.5")
+                editor.get_by_role("button", name="Select B♭4 at 0:01.248", exact=True).click()
+                assert page.evaluate("window.__practiceSim.adapter.getTimeMs()") == 1248
+                editor.get_by_role("button", name="Play video", exact=True).click()
+                page.wait_for_function("window.__practiceSim.adapter.isPlaying() && window.__practiceSim.adapter.getTimeMs() > 1250")
+                page.evaluate("window.__practiceSim.adapter.seek(2850)")
+                page.wait_for_function("window.__practiceSim.adapter.isPlaying() && window.__practiceSim.adapter.getTimeMs() < 750")
+                editor.get_by_role("button", name="Pause video", exact=True).click()
+                page.get_by_role("button", name="Done editing", exact=True).click()
+                page.evaluate("""Object.defineProperty(navigator, 'share', { configurable: true,
+                    value: async ({url}) => { window.fineGridShareURL = url } })""")
+                page.get_by_role("button", name="Share video", exact=True).click()
+                page.get_by_role("dialog").get_by_role("button", name="Share…").click()
+                page.wait_for_function("!!window.fineGridShareURL")
+                fragment = urlsplit(page.evaluate("window.fineGridShareURL")).fragment
+                with browser.new_context(viewport={"width": 390, "height": 844}) as recipient:
+                    guest = recipient.new_page()
+                    guest.goto(base + "#" + fragment)
+                    enable_youtube(guest)
+                    guest.get_by_role("button", name="Add to my library", exact=True).click()
+                    guest.wait_for_url("**/#/video/" + video_id)
+                    guest.goto(base + "#/video/" + video_id + "?sim=1")
+                    guest.get_by_test_id("loop-row").locator(".pr-loop-row").click()
+                    guest.get_by_role("button", name="Show score", exact=True).click()
+                    guest.evaluate("window.__practiceSim.adapter.seek(1248)")
+                    shared = guest.get_by_role("region", name="Playback score")
+                    expect(shared.get_by_role("button", name=re.compile("thirty-second$"))).to_have_count(8)
+
+
 def check_shelf_filters(browser, base):
     channel = "Strings & Keys"
     date = "2026-01-01T00:00:00Z"
@@ -1914,6 +1997,7 @@ if __name__ == "__main__":
                 check_score_resize(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_free_time_score(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_pickup_and_ending(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
+                check_thirty_seconds(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_guitar_playback_layout(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_shelf_filters(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_mobile_library_sort(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")

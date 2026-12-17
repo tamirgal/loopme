@@ -59,7 +59,8 @@ export function staffPitch(note: Pick<PitchedNote, 'midi' | 'step' | 'accidental
 export function scoreEventDescription(event: ScoreNote) {
   if (event.bar) {
     const pickup = event.bar.pickup;
-    const tuplets = event.bar.tuplets.flatMap((count, index) => count ? ['beat ' + (index + 1) + ' in ' + count] : []);
+    const tuplets = event.bar.tuplets.flatMap((count, index) => count
+      ? ['beat ' + (index + 1) + (count === 8 ? ' in 32nd notes' : ' in ' + count)] : []);
     return ['Barline at ' + event.at + ' ms', event.bar.meter, ...tuplets,
       ...(pickup ? ['Pickup from ' + pickup.at + ' ms (' + pickup.slots + ' subdivisions)'] : [])].join(' · ');
   }

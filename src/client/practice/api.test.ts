@@ -221,18 +221,19 @@ it('restores chord symbols and text together from a cue-only backup', async () =
   expect((await api.video(video)).loops[0].score).toEqual(expect.arrayContaining([chord, text]));
 });
 
-it('round-trips pickup settings and barlines without retiming the notes', async () => {
+it.each([0, 8] as const)('round-trips beat subdivision %i and pickup settings without retiming the notes', async subdivision => {
   const video = 'barbackup01';
   await api.open(video);
   const loop = await api.addLoop(video, { startMs: 100, endMs: 1600 });
   const bar = { id: crypto.randomUUID(), midi: null, at: 450, release: null,
-    bar: { meter: '4/4' as const, tuplets: [0, 3, 5, 0] as (0 | 3 | 5)[], pickup: { at: 231, slots: 3 } } };
+    bar: { meter: '4/4' as const, tuplets: [subdivision, 3, 5, 0] as (0 | 3 | 5 | 8)[], pickup: { at: 231, slots: 3 } } };
   const end = { ...bar, id: crypto.randomUUID(), at: 1600, bar: { meter: '4/4' as const, tuplets: [] } };
   const tone = { id: crypto.randomUUID(), midi: 60, at: 231, release: 370 };
   await api.writeScoreChanges(video, loop.id, [bar, tone, end].map(change => ({ id: change.id, change })));
   const backup = await exportBackup();
-  expect(backup.version).toBe(6);
+  expect(backup.version).toBe(subdivision === 8 ? 8 : 6);
   await api.deleteLoop(video, loop.id);
   await importBackup(backup, () => true);
   expect((await api.video(video)).loops[0].score).toEqual([tone, bar, end]);
+  await api.forget(video);
 });

@@ -2,9 +2,10 @@ import { z } from 'zod';
 import type { ScoreNote } from './score';
 
 export const meters = ['2/4', '3/4', '4/4', '5/4', '6/8', '9/8', '12/8'] as const;
+export const beatSubdivisions = { 0: 'Straight', 3: 'Triplet', 5: 'Quintuplet', 8: '32nd notes' } as const;
 export const barSchema = z.object({
   meter: z.enum(meters),
-  tuplets: z.array(z.union([z.literal(0), z.literal(3), z.literal(5)])).max(5),
+  tuplets: z.array(z.literal([0, 3, 5, 8])).max(5),
   pickup: z.object({ at: z.int().nonnegative(), slots: z.int().min(1).max(19) }).strict().optional(),
 }).strict().refine(bar => !bar.tuplets.length || (!meterBeats(bar.meter).compound && bar.tuplets.length === meterBeats(bar.meter).beats));
 export type BarSetting = z.infer<typeof barSchema>;
@@ -117,7 +118,7 @@ export function notationSpans(markers: BarMarker[], start: number, end: number, 
 export const barSpanAt = (spans: BarSpan[], at: number) => spans.find(span => span.marker.at <= at && at < span.end);
 export type RhythmValue = { denominator: number; dotted?: boolean };
 export type RhythmPart = RhythmValue & { at: number; until: number; note?: ScoreNote; tieIn?: boolean; tieOut?: boolean };
-export const rhythmNames: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: 'sixteenth' };
+export const rhythmNames: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: 'sixteenth', 32: 'thirty-second' };
 
 export function barNoteLength(span: BarSpan, denominator: number) {
   const [count, unit] = span.marker.bar.meter.split('/').map(Number);
@@ -165,9 +166,10 @@ export function quantizeBar(span: BarSpan, events: TimedNote[]) {
     (fraction - firstFraction) / (fullFractions[limit] - firstFraction));
   let prior = 0;
   const starts = fullSubdivisions.map(count => { const at = prior; prior += count; return at; });
+  const boundaries = [...starts, prior];
   const visibleBeats = fullSubdivisions.flatMap((count, i) => {
     const size = Math.min(limit, starts[i] + count) - Math.max(offset, starts[i]);
-    return size > 0 ? [{ size, tuplet: !compound && count !== 4 ? count : null }] : [];
+    return size > 0 ? [{ size, tuplet: !compound && (count === 3 || count === 5) ? count : null }] : [];
   });
   const subdivisions = visibleBeats.map(beat => beat.size);
   const tuplets = visibleBeats.map(beat => beat.tuplet);
@@ -175,7 +177,7 @@ export function quantizeBar(span: BarSpan, events: TimedNote[]) {
   const source = events.filter(event => event.note.at < end && event.end > marker.at);
   const times = onsetTimes(source, marker.at, end);
   const slotCount = slots.length - 1;
-  if (times.length > slotCount) return { parts: [], fractions, subdivisions, tuplets, warning: 'More attacks than grid positions. Add a barline or choose a finer tuplet.' };
+  if (times.length > slotCount) return { parts: [], fractions, subdivisions, tuplets, warning: 'More attacks than grid positions. Add a barline or choose a finer beat subdivision.' };
 
   const attacks = alignAttacks(times, slots.slice(0, -1));
   const occupied = Array<boolean>(slotCount).fill(false);
@@ -188,11 +190,18 @@ export function quantizeBar(span: BarSpan, events: TimedNote[]) {
       const inBeat = slot - starts[beat];
       const remaining = to - at;
       let size: number, value: RhythmValue;
-      if (!compound && count === 4 && inBeat === 0 && remaining >= 4) {
-        const straight = fullSubdivisions.slice(beat).findIndex(sub => sub !== 4);
-        const available = Math.min(remaining, (straight < 0 ? fullSubdivisions.length - beat : straight) * 4);
-        size = [16, 12, 8, 6, 4].find(candidate => candidate <= available && (candidate !== 6 || available === remaining))!;
-        value = { denominator: size >= 16 ? 1 : size >= 8 ? 2 : 4, dotted: size === 6 || size === 12 };
+      if (!compound && (count === 4 || count === 8) && inBeat === 0 && remaining >= count) {
+        const straight = fullSubdivisions.slice(beat).findIndex(sub => sub !== 4 && sub !== 8);
+        const beats = straight < 0 ? fullSubdivisions.length - beat : straight;
+        const wholeBeats = [4, 3, 2, 1].find(length => length <= beats && boundaries[beat + length] - slot <= remaining)!;
+        size = boundaries[beat + wholeBeats] - slot;
+        const dottedQuarter = wholeBeats === 1 && beats >= 2 && remaining === count + fullSubdivisions[beat + 1] / 2;
+        if (dottedQuarter) size = remaining;
+        value = { denominator: wholeBeats === 4 ? 1 : wholeBeats >= 2 ? 2 : 4, dotted: dottedQuarter || wholeBeats === 3 };
+      } else if (count === 8) {
+        const room = Math.min(remaining, count - inBeat);
+        size = [6, 4, 3, 2, 1].find(length => length <= room)!;
+        value = { denominator: size >= 4 ? 8 : size >= 2 ? 16 : 32, dotted: size === 3 || size === 6 };
       } else {
         const room = Math.min(remaining, count - inBeat);
         size = room >= 4 ? 4 : room === 3 && (compound || count === 4) ? 3 : room >= 2 ? 2 : 1;

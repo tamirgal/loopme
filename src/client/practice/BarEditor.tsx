@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fmtPrecise, parseTimeInput } from '../../shared/practice';
 import { activeEvents, isPitched, timedEvents, type ScoreChange, type ScoreNote } from '../../shared/score';
-import { barSpans, meterBeats, meters, notationSpans, onsetTimes, pickupGrid, quantizeBar, suggestedPickupSlots, type BarMarker, type BarSetting, type BarSpan } from '../../shared/scoreBars';
+import { barSpans, beatSubdivisions, meterBeats, meters, notationSpans, onsetTimes, pickupGrid, quantizeBar, suggestedPickupSlots, type BarMarker, type BarSetting, type BarSpan } from '../../shared/scoreBars';
 import { ScoreIconButton } from './ScoreIconButton';
 import { BarStaff } from './BarStaff';
 import { closestTimingPoint } from './scoreTimingPreferences';
@@ -163,10 +163,10 @@ function BeatSubdivisions({ bar, pending, change }: {
     {Array.from({ length: beats }, (_, i) =>
       <label key={i}>Beat {i + 1}<select aria-label={'Beat ' + (i + 1) + ' subdivision'} value={bar.tuplets[i] ?? 0} disabled={pending}
         onChange={e => {
-          const choice = Number(e.target.value) as 0 | 3 | 5;
+          const choice = Number(e.target.value) as BarSetting['tuplets'][number];
           change({ ...bar, tuplets: Array.from({ length: beats }, (_, j) => j === i ? choice : bar.tuplets[j] ?? 0) });
         }}>
-        <option value={0}>Straight</option><option value={3}>Triplet</option><option value={5}>Quintuplet</option>
+        {Object.entries(beatSubdivisions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>)}
   </div>;
 }

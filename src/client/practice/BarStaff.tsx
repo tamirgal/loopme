@@ -9,8 +9,8 @@ import { isPitched, noteLabel, staffPitch } from '../../shared/score';
 import { barFraction, rhythmNames, type BarSpan, quantizeBar } from '../../shared/scoreBars';
 
 const staffLines = [33, 42, 51, 60, 69];
-const musicNote: Record<number, string> = { 1: '\uE1D2', 2: '\uE1D3', 4: '\uE1D5', 8: '\uE1D7', 16: '\uE1D9' };
-const musicRest: Record<number, string> = { 1: '\uE4E3', 2: '\uE4E4', 4: '\uE4E5', 8: '\uE4E6', 16: '\uE4E7' };
+const musicNote: Record<number, string> = { 1: '\uE1D2', 2: '\uE1D3', 4: '\uE1D5', 8: '\uE1D7', 16: '\uE1D9', 32: '\uE1DB' };
+const musicRest: Record<number, string> = { 1: '\uE4E3', 2: '\uE4E4', 4: '\uE4E5', 8: '\uE4E6', 16: '\uE4E7', 32: '\uE4E8' };
 const musicMeter = (digits: string) => [...digits].map(digit => String.fromCharCode(0xe080 + Number(digit))).join('');
 
 export function RhythmGlyph({ value, rest }: { value: number; rest: boolean }) {
@@ -45,9 +45,11 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
   const startX = 80 + Math.abs(fifths) * 10;
   const width = startX + Math.max(250, (rhythm.fractions.length - 1) * 23) + 24;
   const finish = width - 30;
-  const layout = placeGraceNotes(rhythm, rhythm.fractions.map(fraction => startX + fraction * (finish - startX)), finish - startX);
+  const positions = rhythm.subdivisions.includes(8) ? spacedSlots(rhythm, startX, finish, fifths, false)
+    : rhythm.fractions.map(fraction => startX + fraction * (finish - startX));
+  const layout = placeGraceNotes(rhythm, positions, finish - startX);
   const inBar = cues.filter(cue => cue.at >= span.marker.at && cue.at < span.end);
-  const xAt = (at: number) => startX + (finish - startX) * (at - span.marker.at) / (span.end - span.marker.at);
+  const xAt = (at: number) => positionInBar(span, rhythm, layout.slotPositions, at);
   const labels = layoutStaffCues(inBar, xAt, 8, width - 8);
   const stacked = new Set(labels.map(label => label.kind)).size === 2;
   const cueBottom = staffTop - 4;
@@ -67,6 +69,15 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
 
 const staffY = (step: number) => 78 - step * 4.5;
 type Rhythm = ReturnType<typeof quantizeBar>;
+function positionInBar(span: BarSpan, rhythm: Rhythm, positions: number[], at: number) {
+  const fraction = Math.min(1, (at - span.marker.at) / (span.end - span.marker.at));
+  const { fractions } = rhythm;
+  const right = Math.max(1, fractions.findIndex(point => point >= fraction));
+  const left = right - 1;
+  const progress = (fraction - fractions[left]) / (fractions[right] - fractions[left]);
+  return positions[left] + progress * (positions[right] - positions[left]);
+}
+
 function pitchesIn(rhythm: Rhythm, fifths: number) {
   return rhythm.parts.flatMap(({ note }) => note && isPitched(note)
     ? [note, ...(note.grace ?? [])].map(pitch => staffY(staffPitch(pitch, fifths).step)) : []);
@@ -144,7 +155,7 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
   }
   const beamYs = new Map<number, number>();
   const beams: { from: number; to: number; y: number; slope: number; value: number }[] = [];
-  if (beam && !tab) {
+  if (!tab) {
     let run: typeof notation = [];
     const flush = () => {
       if (run.length > 1) {
@@ -162,7 +173,7 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
     let beat = 0;
     for (const count of rhythm.subdivisions) {
       for (const part of notation.filter(part => part.at >= beat && part.at < beat + count)) {
-        if (!part.pitch || part.denominator < 8 || counts.get(part.at) !== 1) { flush(); continue; }
+        if (!part.pitch || part.denominator < (beam ? 8 : 32) || counts.get(part.at) !== 1) { flush(); continue; }
         const previous = run.at(-1);
         if (previous && (previous.until !== part.at || previous.denominator !== part.denominator)) flush();
         run.push(part);
@@ -205,7 +216,8 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
     })}
     {beams.map(({ from, to, y, slope, value }) => <g key={from} aria-hidden="true">
       <path d={`M${from} ${y}L${to} ${y + slope}`} stroke="currentColor" strokeWidth="3.6" />
-      {value === 16 && <path d={`M${from} ${y + 6}L${to} ${y + slope + 6}`} stroke="currentColor" strokeWidth="3" />}
+      {value >= 16 && <path d={`M${from} ${y + 6}L${to} ${y + slope + 6}`} stroke="currentColor" strokeWidth="3" />}
+      {value === 32 && <path d={`M${from} ${y + 12}L${to} ${y + slope + 12}`} stroke="currentColor" strokeWidth="3" />}
     </g>)}
     {graceBySlot.map((notes, at) => notes.length > 0 &&
       <GraceNotes key={at} notes={notes} x={x(at)} step={graceStep} fifths={fifths} yAt={staffY} marks={graceMarks.get(at)} tab={tab} />)}
@@ -213,7 +225,7 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
       const cx = x(at);
       const name = `${dotted ? 'dotted ' : ''}${rhythmNames[value]}`;
       if (!note || !pitch || !isPitched(note)) return <g key={i} transform={tab ? 'translate(0 54)' : undefined} aria-label={name + ' rest'}>
-        {beam ? <text className="sc-music-glyph" x={cx} y={value === 1 ? 42 : 51} fontSize="36" textAnchor="middle">{musicRest[value]}</text>
+        {beam || value === 32 ? <text className="sc-music-glyph" x={cx} y={value === 1 ? 42 : 51} fontSize="36" textAnchor="middle">{musicRest[value]}</text>
           : <RestGlyph x={cx} value={value} />}
         {dotted && <circle cx={cx + 9} cy={53} r="1.5" />}
       </g>;
@@ -251,7 +263,7 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
             stroke="currentColor" strokeWidth={value < 4 ? 1.25 : 0.65}
             fill={value < 4 ? 'var(--sc-bar-paper, #fffdf5)' : 'currentColor'} />
           {value > 1 && <path d={`M${cx + 5} ${cy - 1}V${beamYs.get(at) ?? cy - 24}`} stroke="currentColor" />}
-          {value >= 8 && !beamYs.has(at) && <path d={`M${cx + 5} ${cy - 24}q8 4 4 10${value === 16 ? ` M${cx + 5} ${cy - 20}q8 4 4 10` : ''}`}
+          {value >= 8 && !beamYs.has(at) && <path d={Array.from({ length: Math.log2(value) - 2 }, (_, i) => `M${cx + 5} ${cy - 24 + i * 4}q8 4 4 10`).join(' ')}
             fill="none" stroke="currentColor" />}
           {dotted && <circle cx={cx + 9} cy={cy + (step % 2 ? 0 : -3)} r="1.5" />}
           {tieOut && <path d={`M${cx + 2} ${cy + 5}Q${(cx + tailX) / 2} ${cy + 14} ${tailX - 4} ${cy + 5}`}
@@ -304,12 +316,7 @@ export function PlaybackBarSystem({ spans, events, current, cues, keySignature, 
   const xAt = (at: number) => {
     if (at >= last.span.end) return last.endX;
     const bar = layouts.find(item => at >= item.span.marker.at && at < item.span.end) ?? layouts[0];
-    const fraction = (at - bar.span.marker.at) / (bar.span.end - bar.span.marker.at);
-    const fractions = bar.rhythm.fractions;
-    const right = Math.max(1, fractions.findIndex(point => point >= fraction));
-    const left = right - 1;
-    const progress = (fraction - fractions[left]) / (fractions[right] - fractions[left]);
-    return bar.slotPositions[left] + progress * (bar.slotPositions[right] - bar.slotPositions[left]);
+    return positionInBar(bar.span, bar.rhythm, bar.slotPositions, at);
   };
   const timed = cues.filter(event => event.at >= layouts[0].span.marker.at && event.at < last.span.end);
   const labels = layoutStaffCues(timed, xAt, 10, width - 8);

@@ -33,6 +33,23 @@ it('keeps a pickup outside bars and uses dotted beats for compound meter', () =>
   expect(parts[0].note).toEqual(held);
 });
 
+it('engraves a tied eighth and four 32nds on one straight beat without retiming their attacks', () => {
+  const anchors = [marker(1000, { meter: '4/4', tuplets: [8, 0, 3, 0] }), marker(3000)];
+  const notes = [750, 1248, 1316, 1374, 1435].map((at, i) => ({ id: String(i), midi: 69 - i, at,
+    release: i === 4 ? 1500 : null }));
+  const events = timedEvents(notes, 3000);
+  const [span] = barSpans(anchors, 750, 3000);
+  const rhythm = quantizeBar(span, events);
+  expect(rhythm.subdivisions).toEqual([8, 4, 3, 4]);
+  expect(rhythm.tuplets).toEqual([null, null, 3, null]);
+  expect(rhythm.warning).toBe('');
+  expect(rhythm.parts.filter(part => part.note).map(({ at, until, denominator, tieIn, note }) =>
+    [at, until, denominator, tieIn, note?.at])).toEqual([
+    [0, 4, 8, true, 750], [4, 5, 32, false, 1248], [5, 6, 32, false, 1316],
+    [6, 7, 32, false, 1374], [7, 8, 32, false, 1435],
+  ]);
+});
+
 it('refuses an overfull grid instead of merging different attacks', () => {
   const [span] = barSpans([marker(1000, { meter: '2/4', tuplets: [] }), marker(2000)], 0, 2000);
   const notes = Array.from({ length: 9 }, (_, i) => ({ id: String(i), midi: 60, at: 1000 + i * 20, release: null }));

@@ -1199,7 +1199,7 @@ describe('large returning libraries', () => {
 it('merges independent score notes across clients and keeps releases and deletions', async () => {
   const drive = new MockDrive(), a = await client(drive), b = await client(drive);
   await a.seed(); await a.sync(); await b.sync();
-  const bass = { id: crypto.randomUUID(), midi: 48, at: 120, release: null };
+  const bass = { id: crypto.randomUUID(), midi: 48, at: 120, release: null, grace: [{ midi: 47 }, { midi: 46 }] };
   const treble = { id: crypto.randomUUID(), midi: 67, at: 120, release: 510 };
   await a.edit(lib => { lib.items[0].score = [bass]; });
   await b.edit(lib => { lib.items[0].score = [treble]; });

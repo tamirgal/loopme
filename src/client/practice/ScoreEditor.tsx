@@ -14,7 +14,7 @@ import { guitarPositionsByAttack } from './guitarPositions';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { fmtTime, parseTimeInput, type PracticeLoop } from '../../shared/practice';
 import {
-  isPitched, isScoreNote, scoreKey, staffPitch, matchesPitch, type InputPitch as Pitch,
+  isPitched, isScoreNote, maxGraceNotes, scoreKey, staffPitch, matchesPitch, type InputPitch as Pitch,
   type PitchedNote,
   eventEnd,
   latestNoteStart,
@@ -309,8 +309,10 @@ export function ScoreEditor({
     try { return localStorage.getItem(followKey) !== 'off'; } catch { return true; }
   });
   const [chordTime, setChordTime] = useState<number | null>(null);
+  const [graceDraft, setGraceDraft] = useState<{ anchor: PitchedNote; pitches: Pitch[] } | null>(null);
+  const [savingGrace, setSavingGrace] = useState(false);
   useEffect(() => {
-    if (playing) setChordTime(null);
+    if (playing) { setChordTime(null); setGraceDraft(null); }
   }, [playing]);
   const audio = useScoreAudio();
   const scoreExcerpt = useRef(false);
@@ -492,6 +494,7 @@ export function ScoreEditor({
     }
   }
   function selectEvents(next: string[]) {
+    setGraceDraft(null);
     setReplacing('');
     setChosenIds(next);
     setError('');
@@ -513,7 +516,8 @@ export function ScoreEditor({
       if (e.defaultPrevented || target?.closest('input, textarea, select, [contenteditable=true]')) return;
       const key = e.key.toLowerCase();
       const command = e.ctrlKey || e.metaKey;
-      if (!command && (key === 'arrowleft' || key === 'arrowright')) {
+      if (key === 'escape' && graceDraft && !savingGrace) setGraceDraft(null);
+      else if (!command && (key === 'arrowleft' || key === 'arrowright')) {
         if (target?.closest('.sc-edge-grip')) return;
         const direction = key === 'arrowleft' ? -1 : 1;
         if (e.altKey || e.shiftKey) void editGroup('move', direction * (e.shiftKey ? 1 : 20));
@@ -553,6 +557,13 @@ export function ScoreEditor({
   function enter(pitch: Pitch, pressedAt: number) {
     if (excerpt.current) { excerpt.current = null; transport.pause(); }
     audio.stop();
+    if (graceDraft) {
+      if (!savingGrace && graceDraft.pitches.length < maxGraceNotes) {
+        setGraceDraft(draft => draft && { ...draft, pitches: [...draft.pitches, pitch] });
+        audition(pitch.midi, true);
+      }
+      return;
+    }
     if (replacement && chordTime === null) {
       assignPitch(selected, pitch);
       return;
@@ -588,6 +599,7 @@ export function ScoreEditor({
       return;
     }
     setChordTime(null);
+    setGraceDraft(null);
     if (pendingBreaks.current.has(at)) return;
     const existing = notes.find(n => n.midi === null && n.at === at);
     const id = existing?.id ?? crypto.randomUUID();
@@ -598,6 +610,7 @@ export function ScoreEditor({
     }
   }
   function choosePitch(note: ScoreNote) {
+    setGraceDraft(null);
     setSelection(note.id);
     setChordTime(null);
     setTryPitches(false);
@@ -605,6 +618,7 @@ export function ScoreEditor({
     setError('');
   }
   function finishPitchEdit() {
+    setGraceDraft(null);
     consoleRef.current?.querySelector<HTMLButtonElement>('.sc-tabs [aria-pressed=true]')?.focus({ preventScroll: true });
     if (excerpt.current) move(excerpt.current.returnTo);
     audio.stop();
@@ -748,6 +762,7 @@ export function ScoreEditor({
     rememberTiming('time', value);
   }
   function toggleChord() {
+    setGraceDraft(null);
     if (chordTime !== null) {
       setChordTime(null);
       return;
@@ -765,6 +780,30 @@ export function ScoreEditor({
     aria-pressed={chordTime !== null} onClick={toggleChord}>
     <ScoreIcon icon="chord" />{chordTime === null ? 'Chord' : 'Finish'}
   </button>;
+  function startGrace(anchor: PitchedNote) {
+    setChordTime(null);
+    setTryPitches(false);
+    excerpt.current = null;
+    audio.stop();
+    if (playing) transport.pause();
+    setError('');
+    setGraceDraft({ anchor, pitches: anchor.grace ?? [] });
+  }
+  async function finishGrace() {
+    if (!graceDraft || savingGrace) return;
+    const { anchor, pitches } = graceDraft;
+    setSavingGrace(true);
+    try {
+      await history.batch([{ id: anchor.id, expected: anchor,
+        change: { ...anchor, grace: pitches.length ? pitches : undefined } }]);
+      setGraceDraft(null);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save grace notes.');
+    } finally {
+      setSavingGrace(false);
+    }
+  }
   return (
     <>
         <div className="sc-work-transport" role="group" aria-label="Notation playback" onClickCapture={() => { excerpt.current = null; }}>
@@ -825,8 +864,16 @@ export function ScoreEditor({
         {replacement ? <div className="sc-entry-tools" role="group" aria-label="Selected event">
           <button className="sc-hear" aria-label="Hear it" title="Hear this event in the score" onClick={() => hearSelection(selected)}><ScoreIcon icon="listen" />Score</button>
           <button className="sc-hear" aria-label="Hear original" title="Hear the original video excerpt" disabled={!transport.ready} onClick={() => hearOriginal(selected.at)}><ScoreIcon icon="video" />Video</button>
-          {chordButton}
           <ScoreIconButton icon="check" label="Done" hint="Return to playhead entry" onClick={finishPitchEdit} />
+          <div className="sc-note-entry-modes">
+          {!graceDraft && chordButton}
+          {isPitched(selected) && (graceDraft ? <>
+            <button type="button" className="sc-build-chord" aria-label="Finish grace notes" aria-pressed="true"
+              disabled={savingGrace} onClick={() => void finishGrace()}><ScoreIcon icon="check" />Finish</button>
+            <ScoreIconButton icon="clear" label="Cancel grace notes" disabled={savingGrace} onClick={() => setGraceDraft(null)} />
+          </> : <button type="button" className="sc-build-chord" aria-label={selected.grace ? 'Edit grace notes' : 'Add grace notes'}
+            onClick={() => startGrace(selected)}><ScoreIcon icon="grace" />Grace</button>)}
+          </div>
         </div> : <div className="sc-entry-tools" role="group" aria-label="Playhead entry">
           {chordButton}
           <ScoreIconButton icon="phones" label="Try pitches" pressed={tryPitches} onClick={() => {
@@ -834,6 +881,15 @@ export function ScoreEditor({
             setTryPitches(!tryPitches);
           }} />
         </div>}
+        {graceDraft ? <div className="sc-grace-entry" aria-label="Grace note sequence" role="group">
+          {graceDraft.pitches.map((pitch, index) => <button type="button" key={index} disabled={savingGrace}
+            aria-label={`Remove grace note ${index + 1}, ${noteLabel(pitch)}`}
+            onClick={() => setGraceDraft(draft => draft && { ...draft, pitches: draft.pitches.filter((_, i) => i !== index) })}>
+            {noteLabel(pitch)}<ScoreIcon icon="clear" />
+          </button>)}
+          {graceDraft.pitches.length > 0 && <span aria-hidden="true">→</span>}
+          <strong>{noteLabel(graceDraft.anchor)} <small>Main note</small></strong>
+        </div> : replacement && selected.grace && <p>Grace notes · {selected.grace.map(noteLabel).join(' → ')}</p>}
         <CueReadout cues={cues} position={cursor} end={end} />
         <InstrumentInput position={position} cursor={followingEvents ? playbackStep?.at ?? Math.round(playbackTime)
           : chordTime ?? (replacement ? selected.at : Math.round(playbackTime))}
@@ -853,7 +909,10 @@ export function ScoreEditor({
           </p>
         </>}
         {tryPitches && <p>Play pitches here to hear them. Turn off Try pitches to enter notes.</p>}
-        {replacement && <p>{chordTime === null
+        {graceDraft && <p>{graceDraft.pitches.length === maxGraceNotes
+          ? 'Eight grace notes added. Remove one to add another.'
+          : 'Tap pitches in playing order, then select Finish.'}</p>}
+        {replacement && !graceDraft && <p>{chordTime === null
           ? 'Tap a pitch to assign it. Use ← and → to step through the phrase. Tap the highlighted pitch again for a break.'
           : 'Tap pitches to add or remove them at this note’s start. Select Finish to return to editing the note.'}</p>}
         {replacement && error && <p role="alert">{error}</p>}

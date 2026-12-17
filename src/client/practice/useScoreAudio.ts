@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isPitched, timedEvents, type ScoreNote } from '../../shared/score';
+import { scoreAudioEvents, type ScoreNote } from '../../shared/score';
 
 function voice(context: AudioContext, output: AudioNode, midi: number, start: number, duration: number) {
   const oscillator = context.createOscillator();
@@ -54,22 +54,23 @@ export function useScoreAudio() {
   function play(notes: ScoreNote[], loopStart: number, loopEnd: number, speed: number) {
     stop();
     const ctx = audio();
-    const events = timedEvents(notes, loopEnd);
+    const events = scoreAudioEvents(notes, loopStart, loopEnd);
     const first = loopStart;
-    const start = ctx.currentTime + 0.02;
+    const firstAttack = Math.min(first, events[0]?.at ?? first);
+    const start = ctx.currentTime + 0.02 + (first - firstAttack) / speed / 1000;
     const voices = new Set<OscillatorNode>();
     const output = ctx.createGain();
     output.connect(ctx.destination);
     let index = 0;
     function tick() {
-      const now = Math.max(first, first + (ctx.currentTime - start) * speed * 1000);
+      const now = Math.max(firstAttack, first + (ctx.currentTime - start) * speed * 1000);
       if (now >= loopEnd) { stop(); return; }
-      setTime(Math.round(now));
-      while (index < events.length && events[index].note.at < now + 250 * speed) {
-        const { note, end } = events[index++];
-        if (!isPitched(note) || end <= now) continue;
-        const onset = Math.max(now, note.at);
-        const oscillator = voice(ctx, output, note.midi, start + (onset - first) / speed / 1000, (end - onset) / speed / 1000);
+      setTime(Math.max(first, Math.round(now)));
+      while (index < events.length && events[index].at < now + 250 * speed) {
+        const { midi, at, end } = events[index++];
+        if (end <= now) continue;
+        const onset = Math.max(now, at);
+        const oscillator = voice(ctx, output, midi, start + (onset - first) / speed / 1000, (end - onset) / speed / 1000);
         voices.add(oscillator);
         oscillator.addEventListener('ended', () => voices.delete(oscillator), { once: true });
       }

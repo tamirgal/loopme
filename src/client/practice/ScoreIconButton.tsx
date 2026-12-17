@@ -17,6 +17,7 @@ const icons = {
   up: <path d="M12 20V4m-6 6 6-6 6 6" />,
   down: <path d="M12 4v16m-6-6 6 6 6-6" />,
   chord: <><path d="M15 16V3" /><ellipse cx="12" cy="17" rx="3" ry="2" /><ellipse cx="12" cy="12" rx="3" ry="2" /><ellipse cx="12" cy="7" rx="3" ry="2" /></>,
+  grace: <><path d="M14 17V5q5 2 5 6M8 13l8-5" /><ellipse cx="11.5" cy="17.5" rx="2.5" ry="1.7" /></>,
   phones: <><path d="M4 15v-4a8 8 0 0 1 16 0v4" /><rect x="3" y="12" width="4" height="8" rx="2"/><rect x="17" y="12" width="4" height="8" rx="2"/></>,
 
   play: <path fill="currentColor" stroke="none" d="M7 3.8v16.4L20 12z" />,

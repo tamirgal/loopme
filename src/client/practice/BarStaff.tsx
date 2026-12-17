@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { layoutStaffCues, StaffCues } from './StaffCues';
-import type { ScoreNote } from '../../shared/score';
+import type { GraceNote, ScoreNote } from '../../shared/score';
+import { GraceNotes, graceAccidentals, spaceForGraceNotes } from './GraceNotes';
 import { StaffKeySignature, TrebleClef } from './StaffKeySignature';
 import { accidentalGlyph, findKey, keyAccidental } from '../../shared/keySignature';
 import { guitarPositionsByAttack, tabStringLines } from './guitarPositions';
@@ -44,6 +45,7 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
   const startX = 80 + Math.abs(fifths) * 10;
   const width = startX + Math.max(250, (rhythm.fractions.length - 1) * 23) + 24;
   const finish = width - 30;
+  const layout = placeGraceNotes(rhythm, rhythm.fractions.map(fraction => startX + fraction * (finish - startX)), finish - startX);
   const inBar = cues.filter(cue => cue.at >= span.marker.at && cue.at < span.end);
   const xAt = (at: number) => startX + (finish - startX) * (at - span.marker.at) / (span.end - span.marker.at);
   const labels = layoutStaffCues(inBar, xAt, 8, width - 8);
@@ -56,7 +58,7 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
     {(!rhythm.warning || labels.length > 0) && <svg className="sc-bar-staff" viewBox={`0 ${top} ${width} ${bottom - top}`}
       style={{ height: (rhythm.warning ? 0 : 108) + cueHeight }}>
       {!rhythm.warning && <EngravedBar span={span} rhythm={rhythm} keySignature={keySignature} position={position} active={active} seek={seek}
-        left={8} startX={startX} finish={finish} endX={width - 14} header showMeter />}
+        left={8} startX={startX} endX={width - 14} header showMeter {...layout} />}
       {labels.length > 0 && <StaffCues layout={labels} bottom={cueBottom} stacked={stacked} seek={seek} />}
     </svg>}
     {rhythm.warning && <p className="sc-bar-warning" role="status">{rhythm.warning}</p>}
@@ -66,7 +68,17 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
 const staffY = (step: number) => 78 - step * 4.5;
 type Rhythm = ReturnType<typeof quantizeBar>;
 function pitchesIn(rhythm: Rhythm, fifths: number) {
-  return rhythm.parts.flatMap(({ note }) => note && isPitched(note) ? [staffY(staffPitch(note, fifths).step)] : []);
+  return rhythm.parts.flatMap(({ note }) => note && isPitched(note)
+    ? [note, ...(note.grace ?? [])].map(pitch => staffY(staffPitch(pitch, fifths).step)) : []);
+}
+
+function placeGraceNotes(rhythm: Rhythm, positions: number[], room: number) {
+  const graceBySlot: GraceNote[][] = positions.map(() => []);
+  for (const { note, at, tieIn } of rhythm.parts) {
+    if (note?.grace && !tieIn) graceBySlot[at].push(...note.grace);
+  }
+  const spacing = spaceForGraceNotes(positions, graceBySlot.map(notes => notes.length), room);
+  return { graceBySlot, slotPositions: spacing.positions, graceStep: spacing.step };
 }
 
 function spacedSlots(rhythm: Rhythm, start: number, finish: number, fifths: number, spaceForTab: boolean) {
@@ -98,20 +110,30 @@ function spacedSlots(rhythm: Rhythm, start: number, finish: number, fifths: numb
   });
 }
 
-function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, left, startX, finish, endX, header, showMeter, beam, slotPositions, fingerings }: {
+function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, left, startX, endX, header, showMeter, beam, slotPositions, graceBySlot, graceStep, fingerings }: {
   span: BarSpan; rhythm: Rhythm; keySignature?: string; position: number; active: { id: string }[];
-  seek: (at: number) => void; tab?: boolean; left: number; startX: number; finish: number; endX: number;
-  header?: boolean; showMeter?: boolean; beam?: boolean; slotPositions?: number[];
+  seek: (at: number) => void; tab?: boolean; left: number; startX: number; endX: number;
+  header?: boolean; showMeter?: boolean; beam?: boolean;
+  slotPositions: number[]; graceBySlot: GraceNote[][]; graceStep: number;
   fingerings?: ReturnType<typeof guitarPositionsByAttack>;
 }) {
   const fifths = tab ? 0 : findKey(keySignature)?.count ?? 0;
   const [numerator, denominator] = span.marker.bar.meter.split('/');
   const meterTop = tab ? 59 : 42;
-  const notation = rhythm.parts.map(part => ({
-    ...part, pitch: part.note && isPitched(part.note) ? staffPitch(part.note, fifths) : null,
-  }));
+  const accidentals = new Map<number, number>();
+  const graceMarks = new Map<number, boolean[]>();
+  const notation = rhythm.parts.map(part => {
+    if (!tab && graceBySlot[part.at].length && !graceMarks.has(part.at)) {
+      graceMarks.set(part.at, graceAccidentals(graceBySlot[part.at], fifths, accidentals));
+    }
+    const pitch = part.note && isPitched(part.note) ? staffPitch(part.note, fifths) : null;
+    const showAccidental = pitch && !part.tieIn &&
+      pitch.accidental !== (accidentals.get(pitch.step) ?? keyAccidental(fifths, pitch.step));
+    if (pitch) accidentals.set(pitch.step, pitch.accidental);
+    return { ...part, pitch, showAccidental };
+  });
   const pitchYs = tab ? [] : pitchesIn(rhythm, fifths);
-  const x = (slot: number) => slotPositions?.[slot] ?? startX + (finish - startX) * rhythm.fractions[slot];
+  const x = (slot: number) => slotPositions[slot];
   const lines = tab ? tabStringLines : staffLines;
   const activeIds = new Set(active.map(note => note.id));
   const fraction = (position - span.marker.at) / (span.end - span.marker.at);
@@ -120,7 +142,6 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
     if (!lastPieces.has(part.note.id) || rhythm.fractions[part.at] <= fraction)
       lastPieces.set(part.note.id, part.at);
   }
-  const accidentals = new Map<number, number>();
   const beamYs = new Map<number, number>();
   const beams: { from: number; to: number; y: number; slope: number; value: number }[] = [];
   if (beam && !tab) {
@@ -186,7 +207,9 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
       <path d={`M${from} ${y}L${to} ${y + slope}`} stroke="currentColor" strokeWidth="3.6" />
       {value === 16 && <path d={`M${from} ${y + 6}L${to} ${y + slope + 6}`} stroke="currentColor" strokeWidth="3" />}
     </g>)}
-    {notation.map(({ note, pitch, at, until, denominator: value, dotted, tieIn, tieOut }, i) => {
+    {graceBySlot.map((notes, at) => notes.length > 0 &&
+      <GraceNotes key={at} notes={notes} x={x(at)} step={graceStep} fifths={fifths} yAt={staffY} marks={graceMarks.get(at)} tab={tab} />)}
+    {notation.map(({ note, pitch, showAccidental, at, until, denominator: value, dotted, tieIn, tieOut }, i) => {
       const cx = x(at);
       const name = `${dotted ? 'dotted ' : ''}${rhythmNames[value]}`;
       if (!note || !pitch || !isPitched(note)) return <g key={i} transform={tab ? 'translate(0 54)' : undefined} aria-label={name + ' rest'}>
@@ -196,9 +219,6 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
       </g>;
       const { step, accidental } = pitch;
       const cy = staffY(step);
-      const keyAlteration = keyAccidental(fifths, step);
-      const showAccidental = !tieIn && accidental !== (accidentals.get(step) ?? keyAlteration);
-      accidentals.set(step, accidental);
       const ledger: number[] = [];
       for (let y = 78; y <= cy; y += 9) ledger.push(y);
       for (let y = 24; y >= cy; y -= 9) ledger.push(y);
@@ -269,8 +289,9 @@ export function PlaybackBarSystem({ spans, events, current, cues, keySignature, 
       const startX = left + (header ? 76 + Math.abs(fifths) * 10 : showMeter ? 40 : 15);
       const endX = left + bodyWidth * Math.max(.5, barFraction(span)) + (header ? clefSpace : 0);
       const finish = endX - 12;
-      const slotPositions = spacedSlots(rhythm, startX, finish, fifths, spaceForTab);
-      const layout = { span, rhythm, left, header, showMeter, startX, finish, endX, slotPositions };
+      const positions = spacedSlots(rhythm, startX, finish, fifths, spaceForTab);
+      const layout = { span, rhythm, left, header, showMeter, startX, endX,
+        ...placeGraceNotes(rhythm, positions, finish - startX) };
       left = endX;
       return layout;
     });

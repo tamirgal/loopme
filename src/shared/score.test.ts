@@ -1,5 +1,27 @@
 import { expect, it } from 'vitest';
-import { activeEvents, eventEnd, timedEvents, noteSchema, selectionChanges, soundingNotes, staffPitch, writtenPitch, type ScoreNote } from './score';
+import { activeEvents, eventEnd, timedEvents, noteSchema, scoreAudioEvents, selectionChanges, soundingNotes, staffPitch, writtenPitch, type ScoreNote } from './score';
+
+it('validates an ordered grace-note sequence on a pitch and schedules it before the original onset', () => {
+  const anchor = { id: crypto.randomUUID(), midi: 67, at: 1000, release: 1300,
+    grace: [{ midi: 62, string: 2, fret: 7 }, { midi: 63, step: 2, accidental: -1 }] };
+  expect(noteSchema.parse(anchor)).toEqual(anchor);
+  expect(noteSchema.safeParse({ ...anchor, midi: null }).success).toBe(false);
+  expect(noteSchema.safeParse({ ...anchor, grace: [{ midi: 62, string: 2, fret: 8 }] }).success).toBe(false);
+  expect(scoreAudioEvents([anchor], 1000, 1500)).toEqual([
+    { midi: 62, at: 890, end: 945 },
+    { midi: 63, at: 945, end: 1000 },
+    { midi: 67, at: 1000, end: 1300 },
+  ]);
+  const prior = { id: 'prior', midi: 60, at: 956, release: 966 };
+  expect(scoreAudioEvents([anchor, prior], 900, 1500).filter(event => event.midi !== 60)).toEqual([
+    { midi: 62, at: 956, end: 978 },
+    { midi: 63, at: 978, end: 1000 },
+    { midi: 67, at: 1000, end: 1300 },
+  ]);
+  expect(scoreAudioEvents([anchor], 1050, 1500)).toEqual([{ midi: 67, at: 1050, end: 1300 }]);
+  expect(selectionChanges({ ids: [anchor.id], action: 'transpose', amount: 1 }, [anchor], 0, 1500)[0].change)
+    .toMatchObject({ midi: 68, grace: [{ midi: 63, string: 2, fret: 8 }, { midi: 64 }] });
+});
 it('keeps held harmony under later attacks and clears at release or during loop lead-in', () => {
   const notes = [ { id: 'a', at: 150, midi: 48, release: 510 }, { id: 'b', at: 150, midi: 63, release: null }, { id: 'c', at: 350, midi: 67, release: 470 } ];
   expect(soundingNotes(notes, 149, 800)).toEqual([]);

@@ -35,7 +35,7 @@ const itemSchema = z.object({
   startMs: ms, endMs: ms.nullable(), createdAt: date, updatedAt: date,
 }).strict().refine(l => l.endMs === null || l.endMs - l.startMs >= MIN_LOOP_MS);
 const backupSchema = z.object({
-  format: z.literal('LoopMe'), version: z.literal([1,2,3,4,5,6]), lists:boundedArray(routineSchema, 2000, 'practice lists').optional(), videos: boundedArray(videoSchema, 2_000, 'videos'),
+  format: z.literal('LoopMe'), version: z.literal([1,2,3,4,5,6,7]), lists:boundedArray(routineSchema, 2000, 'practice lists').optional(), videos: boundedArray(videoSchema, 2_000, 'videos'),
   items: boundedArray(itemSchema, 10_000, 'loops and bookmarks'),
 }).strict().superRefine((b, ctx) => {
   if((b.version===1 && b.lists!==undefined) || (b.version===2 && !b.lists) || new Set(b.lists?.map(l=>l.id)).size!==(b.lists?.length??0))ctx.addIssue({code:'custom',message:'Invalid practice list collection.'});
@@ -196,7 +196,7 @@ export function libraryBackup(videos:Video[],items:Item[],lists:Routine[]):Backu
   const records = items.map(({ score, ...item }) => {
     if (!score?.length) return item;
     for (const note of score) {
-      const required = note.bar ? 6 : note.cue || note.keySignature ? 5 : note.midi === null ? 4 : 3;
+      const required = note.grace ? 7 : note.bar ? 6 : note.cue || note.keySignature ? 5 : note.midi === null ? 4 : 3;
       if (required > version) version = required;
     }
     return { ...item, score };
@@ -255,7 +255,8 @@ async function writeScoreChanges(videoId: string, loopId: string, request: Score
           throw new Error('Choose a start that keeps the event inside the loop.');
         patch = { ...change, ...shiftedNoteTiming(before, change.at, loopEnd) };
       }
-      const after = patch ? noteSchema.parse({ ...(expected === undefined ? previous : null), ...patch, id }) : null;
+      const after = patch ? noteSchema.parse({ ...(expected === undefined ? previous : null), ...patch, id,
+        ...(patch.midi === null ? { grace: undefined } : {}) }) : null;
       if (after) {
         if (after.bar && (after.at < item.startMs || after.at > loopEnd))
           throw new Error('Choose a barline time inside the loop.');

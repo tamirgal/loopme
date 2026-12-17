@@ -314,6 +314,12 @@ def run(browser, url, trial=False, benchmark=False):
             head = laptop.get_by_role("slider", name="Score playhead")
             head.press("Home")
             laptop.get_by_role("button", name="C4, string 3, fret 5", exact=True).click()
+            laptop.get_by_role("region", name="Free-time score").get_by_role(
+                "button", name="C4 at 1000 milliseconds", exact=True).press("Enter")
+            laptop.get_by_role("button", name="Add grace notes", exact=True).click()
+            laptop.get_by_role("button", name="D4, string 3, fret 7", exact=True).click()
+            laptop.get_by_role("button", name="Finish grace notes", exact=True).click()
+            expect(laptop.get_by_text("Grace notes · D4", exact=True)).to_be_visible()
             laptop.evaluate("window.__practiceSim.adapter.seek(1500)")
             expect(head).to_have_value("1500")
             laptop.get_by_role("button", name="Barline at playhead", exact=True).click()
@@ -410,6 +416,9 @@ def run(browser, url, trial=False, benchmark=False):
             expect(phone.get_by_role("group", name="Barlines")).to_be_visible()
             phone.get_by_role("button", name=re.compile("^Seek to pickup at")).click()
             expect(phone.get_by_text("Preview · Pickup", exact=True)).to_be_visible()
+            phone.get_by_role("region", name="Free-time score").get_by_role(
+                "button", name="C4 at 1000 milliseconds", exact=True).press("Enter")
+            expect(phone.get_by_text("Grace notes · D4", exact=True)).to_be_visible()
             assert not errors, errors
             return
         phone.goto(url+"#/library")

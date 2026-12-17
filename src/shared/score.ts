@@ -13,26 +13,36 @@ export function writtenPitch(step: number, accidental: number) {
 }
 export const pitchName = (midi: number) => ['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'][midi % 12] + (Math.floor(midi / 12) - 1);
 const ms = z.int().nonnegative();
+const pitchSchema = z.object({
+  string: z.int().min(0).max(5).optional(), fret: z.int().min(0).max(24).optional(),
+  step: z.int().min(-40).max(40).optional(), accidental: z.int().min(-1).max(1).optional(),
+});
+function validPitch(n: z.infer<typeof pitchSchema> & { midi: number | null }) {
+  return (n.string === undefined ? n.fret === undefined : n.fret !== undefined && tuning[n.string] + n.fret === n.midi)
+    && (n.step === undefined ? n.accidental === undefined : n.accidental !== undefined && writtenPitch(n.step, n.accidental).midi === n.midi);
+}
+export const maxGraceNotes = 8;
+const graceNoteSchema = pitchSchema.extend({ midi: z.int().min(0).max(127) }).strict().refine(validPitch);
+export type GraceNote = z.infer<typeof graceNoteSchema>;
 export const noteSchema = z.object({
   id: z.uuid(), midi: z.int().min(0).max(127).nullable(), at: ms, release: ms.nullable(),
   bar: barSchema.optional(),
   keySignature: z.string().refine(value => !!findKey(value)).optional(),
   cue: z.object({ kind: z.enum(['chord', 'text']), text: z.string().trim().min(1).max(240) }).strict().optional(),
-  string: z.int().min(0).max(5).optional(), fret: z.int().min(0).max(24).optional(),
-  step: z.int().min(-40).max(40).optional(), accidental: z.int().min(-1).max(1).optional(),
+  grace: z.array(graceNoteSchema).min(1).max(maxGraceNotes).optional(),
+  ...pitchSchema.shape,
 }).strict().refine(n => (n.release === null || n.release > n.at)
   && (!n.bar || (!n.cue && !n.keySignature && n.midi === null && n.release === null && (!n.bar.pickup || n.bar.pickup.at < n.at)))
   && (!n.cue || n.midi === null)
   && (!n.keySignature || (!n.cue && n.midi === null && n.release === null))
-  && (n.string === undefined ? n.fret === undefined : n.fret !== undefined && tuning[n.string] + n.fret === n.midi)
-  && (n.step === undefined ? n.accidental === undefined : n.accidental !== undefined && writtenPitch(n.step, n.accidental).midi === n.midi));
+  && (!n.grace || n.midi !== null) && validPitch(n));
 export type ScoreNote = z.infer<typeof noteSchema>;
 export type PitchedNote = ScoreNote & { midi: number };
 export const isScoreNote = (note: ScoreNote) => !note.cue && !note.keySignature && !note.bar;
 export const scoreKey = (score?: ScoreNote[]) => score?.find(note => note.keySignature);
 export const isPitched = (note: ScoreNote): note is PitchedNote => note.midi !== null;
 export const noteOrder = (a: ScoreNote, b: ScoreNote) => a.at - b.at || (a.midi ?? -1) - (b.midi ?? -1) || a.id.localeCompare(b.id);
-export const noteLabel = (n: ScoreNote) => n.midi === null ? 'Break' : n.step === undefined ? pitchName(n.midi) : writtenPitch(n.step, n.accidental ?? 0).name;
+export const noteLabel = (n: Pick<ScoreNote, 'midi' | 'step' | 'accidental'>) => n.midi === null ? 'Break' : n.step === undefined ? pitchName(n.midi) : writtenPitch(n.step, n.accidental ?? 0).name;
 export function staffPitch(note: Pick<PitchedNote, 'midi' | 'step' | 'accidental'>, count: number) {
   if (note.step !== undefined) return { step: note.step, accidental: note.accidental ?? 0 };
   const octave = Math.floor(note.midi / 12) - 1;
@@ -56,8 +66,11 @@ export function scoreEventDescription(event: ScoreNote) {
   if (event.keySignature) return 'Key signature · ' + event.keySignature;
   if (!event.cue) {
     const fret = event.string === undefined ? '' : ' · string ' + (event.string + 1) + ', fret ' + event.fret;
+    const grace = event.grace?.map(note => noteLabel(note) +
+      (note.string === undefined ? '' : ' (string ' + (note.string + 1) + ', fret ' + note.fret + ')'));
     return noteLabel(event) + fret + ' at ' + event.at + ' ms · '
-      + (event.release === null ? 'until next attack' : 'ends at ' + event.release + ' ms');
+      + (event.release === null ? 'until next attack' : 'ends at ' + event.release + ' ms')
+      + (grace ? ' · Grace notes ' + grace.join(' → ') : '');
   }
   const name = event.cue.kind === 'chord' ? 'Chord' : 'Text';
   const end = event.release === null ? 'until next ' + name.toLowerCase() : 'ends at ' + event.release + ' ms';
@@ -99,6 +112,29 @@ export function timedEvents(notes: ScoreNote[], loopEnd: number) {
   return events.reverse();
 }
 
+export function scoreAudioEvents(notes: ScoreNote[], start: number, end: number) {
+  const events: { midi: number; at: number; end: number }[] = [];
+  let previous = start, onset = -1;
+  for (const { note, end: release } of timedEvents(notes, end)) {
+    if (note.at >= end) break;
+    if (note.at > onset) {
+      previous = Math.max(start, onset);
+      onset = note.at;
+    }
+    if (note.midi === null || release <= start) continue;
+    events.push({ midi: note.midi, at: Math.max(start, note.at), end: release });
+    const grace = note.grace;
+    if (!grace || onset < start) continue;
+    const available = onset === start ? 55 * grace.length : onset - previous;
+    const duration = Math.min(55, available / grace.length);
+    grace.forEach(({ midi }, index) => {
+      const end = onset - duration * (grace.length - 1 - index);
+      events.push({ midi, at: end - duration, end });
+    });
+  }
+  return events.sort((a, b) => a.at - b.at);
+}
+
 // Explicitly released notes move as a unit. Automatic releases follow the new attack order.
 export function latestNoteStart(note: ScoreNote, start: number, end: number) {
   const duration = note.release === null ? 1 : note.release - note.at;
@@ -116,7 +152,7 @@ export function boundedShift(notes: ScoreNote[], delta: number, start: number, e
   return Math.max(start - earliest, Math.min(room, delta));
 }
 
-export type InputPitch = Pick<PitchedNote, 'midi' | 'string' | 'fret' | 'accidental' | 'step'>;
+export type InputPitch = GraceNote;
 
 export function matchesPitch(note: ScoreNote, pitch: InputPitch) {
   return note.midi === pitch.midi &&
@@ -131,6 +167,17 @@ export type SelectionCommand = {
   amount: number;
   snappedRelease?: { id: string; at: number };
 };
+
+function transposedPitch(note: InputPitch, amount: number): InputPitch {
+  const midi = note.midi + amount;
+  if (midi < 0 || midi > 127) throw new Error('This transposition exceeds the pitch range.');
+  const displaced = amount % 12 === 0 && note.step !== undefined ? note.step + amount / 12 * 7 : undefined;
+  const step = displaced !== undefined && Math.abs(displaced) <= 40 ? displaced : undefined;
+  const fret = note.fret === undefined ? undefined : note.fret + amount;
+  const fitsString = fret !== undefined && fret >= 0 && fret <= 24;
+  return { midi, step, accidental: step === undefined ? undefined : note.accidental,
+    string: fitsString ? note.string : undefined, fret: fitsString ? fret : undefined };
+}
 
 export function selectionChanges(command: SelectionCommand, notes: ScoreNote[], start: number, end: number): ScoreChange[] {
   const ids = new Set(command.ids);
@@ -191,15 +238,10 @@ export function selectionChanges(command: SelectionCommand, notes: ScoreNote[], 
     }
     if (command.action === 'pitchBreaks')
       return note.midi === null ? [{ id: note.id, change: { midi: command.amount } }] : [];
-    if (note.midi === null) return [];
-    const midi = note.midi + command.amount;
-    if (midi < 0 || midi > 127) throw new Error('This transposition exceeds the pitch range.');
-    const octaveShift = command.amount % 12 === 0 && note.step !== undefined;
-    const newStep = octaveShift ? note.step! + (command.amount / 12) * 7 : undefined;
-    const step = newStep !== undefined && Math.abs(newStep) <= 40 ? newStep : undefined;
-    const fret = note.fret === undefined ? undefined : note.fret + command.amount;
-    const fitsString = fret !== undefined && fret >= 0 && fret <= 24;
-    return [{ id: note.id, change: { midi, step, accidental: step !== undefined ? note.accidental : undefined,
-      string: fitsString ? note.string : undefined, fret: fitsString ? fret : undefined } }];
+    if (!isPitched(note)) return [];
+    const pitch = transposedPitch(note, command.amount);
+    return [{ id: note.id, change: note.grace
+      ? { ...pitch, grace: note.grace.map(grace => transposedPitch(grace, command.amount)) }
+      : pitch }];
   });
 }

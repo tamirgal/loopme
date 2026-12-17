@@ -1143,6 +1143,19 @@ def check_pickup_and_ending(browser, base):
     backup = dict(format="LoopMe", version=1, videos=[video], items=[item])
     for width in (320, 1728):
         with browser.new_context(viewport={"width": width, "height": 900}) as context:
+            context.add_init_script("""(() => {
+                window.scoreVoices = [];
+                const create = AudioContext.prototype.createOscillator;
+                AudioContext.prototype.createOscillator = function () {
+                    const voice = create.call(this);
+                    const start = voice.start.bind(voice);
+                    voice.start = (time) => {
+                        window.scoreVoices.push([Math.round(69 + 12 * Math.log2(voice.frequency.value / 440)), time]);
+                        start(time);
+                    };
+                    return voice;
+                };
+            })()""")
             page = context.new_page()
             page.goto(base + "#/")
             enable_youtube(page)
@@ -1188,10 +1201,37 @@ def check_pickup_and_ending(browser, base):
                 expect(panel.get_by_role("button", name=re.compile(r"^G4, .*tied"))).to_be_visible()
             expect(editor.get_by_role("button", name="Seek to automatic score end")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.evaluate("window.__practiceSim.adapter.seek(750)")
+            editor.get_by_role("button", name="Select A4 at 0:00.750", exact=True).click()
+            editor.get_by_role("button", name="Piano", exact=True).click()
+            editor.get_by_role("button", name="Add grace notes", exact=True).click()
+            for pitch in ("C4", "D4"):
+                editor.get_by_role("button", name=pitch, exact=True).click()
+            draft = editor.get_by_role("group", name="Grace note sequence", exact=True)
+            expect(draft).to_have_text(re.compile(r"C4.*D4.*A4.*Main note"))
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            editor.get_by_role("button", name="Finish grace notes", exact=True).click()
+            grace = reader.get_by_role("group", name="Grace notes C4, D4", exact=True)
+            expect(grace).to_have_count(2)
+            editor.get_by_role("button", name="Undo", exact=True).click()
+            expect(grace).to_have_count(0)
+            editor.get_by_role("button", name="Redo", exact=True).click()
+            expect(grace).to_have_count(2)
+            expect(editor.get_by_role("button", name="A4 at 750 milliseconds", exact=True)).to_be_visible()
+            editor.get_by_label("Notation speed", exact=True).select_option("0.5")
+            page.evaluate("window.scoreVoices = []")
+            editor.get_by_role("button", name="Play score", exact=True).click()
+            page.wait_for_function("window.scoreVoices.length >= 3")
+            voices = page.evaluate("window.scoreVoices.slice(0, 3)")
+            assert [voice[0] for voice in voices] == [60, 62, 69], voices
+            assert all(abs(after[1] - before[1] - 0.11) < .005 for before, after in zip(voices, voices[1:])), voices
+            editor.get_by_role("button", name="Stop score", exact=True).click()
             page.get_by_role("button", name="Done editing", exact=True).click()
             page.reload()
             row.click()
             expect(reader.locator(".sc-measure-number").filter(has_text="Pickup")).to_have_count(2)
+            page.evaluate("window.__practiceSim.adapter.seek(750)")
+            expect(grace).to_have_count(2)
             if width == 1728:
                 page.evaluate("""Object.defineProperty(navigator, 'share', { configurable: true,
                     value: async ({url}) => { window.pickupShareURL = url } })""")
@@ -1206,6 +1246,7 @@ def check_pickup_and_ending(browser, base):
                     guest.get_by_role("button", name="Show score", exact=True).click()
                     score = guest.get_by_role("region", name="Playback score", exact=True)
                     expect(score.locator(".sc-measure-number").filter(has_text="Pickup")).to_have_count(2)
+                    expect(score.get_by_role("group", name="Grace notes C4, D4", exact=True)).to_have_count(2)
 
 
 def check_shelf_filters(browser, base):

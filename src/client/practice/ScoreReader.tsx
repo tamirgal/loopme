@@ -1,4 +1,5 @@
 import { PlaybackBarSystem, playbackViewBox, type PlaybackStaffGeometry } from './BarStaff';
+import { GraceNotes, graceAccidentals, spaceForGraceNotes } from './GraceNotes';
 import { layoutStaffCues, StaffCues } from './StaffCues';
 import { useScoreAudio } from './useScoreAudio';
 import { barMarkers, notationSpans, quantizeBar } from '../../shared/scoreBars';
@@ -84,7 +85,11 @@ function StaffLine({
   const bottom = geometry.bottom + yOffset;
   const height = bottom - top;
   const firstX = firstNote + (visible[0]?.[0].at > from ? 12 : 0);
-  const noteX = (i: number) => firstX + i * ((width - firstX - 22) / Math.max(1, visible.length - 1));
+  const room = width - firstX - 22;
+  const grace = visible.map(group => group.flatMap(note => note.grace ?? []));
+  const spacing = spaceForGraceNotes(visible.map((_, i) => firstX + i * (room / Math.max(1, visible.length - 1))),
+    grace.map(notes => notes.length), room);
+  const noteX = (i: number) => spacing.positions[i];
   const anchors = visible.map((group, i) => ({ at: group[0].at, x: noteX(i) }));
   if (anchors[0]?.at !== from) anchors.unshift({ at: from, x: firstNote });
   anchors.push({ at: to, x: width - 9 });
@@ -116,6 +121,7 @@ function StaffLine({
       {!tab && <StaffKeySignature count={fifths} x={46} gap={10} y={step => 65 - step * 4.5} name={keySignature} />}
       {visible.map((group, i) => {
         const x = noteX(i);
+        const graceMarks = tab ? undefined : graceAccidentals(grace[i], fifths, alterations);
         const spellings = group.map(n => isPitched(n) ? staffPitch(n, fifths) : null);
         const fingers = tab ? guitarPositions(group.filter(isPitched)) : null;
         return (
@@ -133,6 +139,8 @@ function StaffLine({
               }
             }}
           >
+            {grace[i].length > 0 && <GraceNotes notes={grace[i]} x={x} step={spacing.step} fifths={fifths}
+              yAt={step => 65 - step * 4.5} marks={graceMarks} tab={tab} />}
             <rect
               x={x - 14}
               y={tab ? 5 : top}
@@ -277,7 +285,8 @@ export function ScoreReader({
   const geometry = useMemo(() => {
     if (tab) return { width, measures: measureCount, top: 16, bottom: 119, cueLanes, aligned: alignNotation };
     const fifths = findKey(writtenKey)?.count ?? 0;
-    const pitches = notes.filter(isPitched).map(note => 78 - staffPitch(note, fifths).step * 4.5);
+    const pitches = notes.filter(isPitched).flatMap(note => [note, ...(note.grace ?? [])]
+      .map(pitch => 78 - staffPitch(pitch, fifths).step * 4.5));
     // Reserve the whole score's pitch range so a new measure cannot change the scale.
     return { width, measures: measureCount, cueLanes, aligned: alignNotation,
       top: Math.min(10, ...pitches.map(y => y - 38)), bottom: Math.max(98, ...pitches.map(y => y + 23)) };

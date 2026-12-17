@@ -92,6 +92,23 @@ it('preserves a local score when a shared passage omits it and reviews a supplie
   expect((await api.video(id)).loops[0].score).toEqual(newScore);
 });
 
+it('exports and restores the full grace sequence and drops it when the anchor becomes a break', async () => {
+  const id = 'grace-study';
+  await api.open(id);
+  const loop = await api.addLoop(id, { startMs: 100, endMs: 1100, name: 'Grace study' });
+  const note = { id: crypto.randomUUID(), midi: 65, at: 300, release: null,
+    grace: [{ midi: 60, string: 2, fret: 5 }, { midi: 62 }] };
+  await api.writeScoreNote(id, loop.id, note.id, note);
+  const backup = await exportBackup();
+  expect(backup.version).toBe(7);
+  await api.forget(id);
+  await importBackup(JSON.parse(JSON.stringify(backup)), () => true);
+  expect((await api.video(id)).loops[0].score).toEqual([note]);
+  await api.writeScoreNote(id, loop.id, note.id, { midi: null });
+  expect((await api.video(id)).loops[0].score).toEqual([{ id: note.id, midi: null, at: 300, release: null }]);
+  await api.forget(id);
+});
+
 it.each([['videos', 2001], ['items', 10001]] as const)(
   'rejects excessive %s before visiting the first record', async (field, count) => {
     const records = new Array(count);

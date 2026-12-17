@@ -11,6 +11,7 @@ export interface ChapterRange extends Chapter { endMs: number; }
  * numeric `endMs`, so they read as loops unchanged.)
  */
 export interface PracticeLoop {
+  score?: import('./score').ScoreNote[];
   starred?: boolean;
   id: string;
   name: string;

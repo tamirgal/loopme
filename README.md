@@ -14,6 +14,22 @@ Loop the tricky bars of a YouTube lesson. Slow them down, play along, and save t
 
 *A 4.4-second practice loop in Troy Grady’s lesson, from 0:27.4 to 0:31.8.*
 
+### Add a score by ear
+
+Select a saved loop and use the pencil beside the score controls to open the editor. Play, pause, replay and change video speed beside the staff, piano or fretboard. **Try pitches** auditions without saving. **Play score** plays the written pitches and releases at the current speed.
+
+For live entry, click a pitch as you hear it. Its timestamp comes from first contact. At the same onset a second click on a piano key or guitar fret turns the note into a break. At a later time it creates another attack. Tap **Add break** during playback to mark each onset. Each tap saves a silent break in the timing chart. Select a break or note, then tap a pitch on the fretboard, piano, or staff to put it on the chart. Tap the assigned pitch again to leave a break with the same timing. Each change supports **Undo**. **Hear it** plays the edited phrase around the event, and **Hear original** replays that part of the video. **Done** returns to entering notes at the playhead.
+
+Select a note to hear it, drag to move its start, tap another pitch to replace it, or edit its length. **Build chord** pins the onset for additional pitches. Breaks have the same start and length controls as notes. **Undo** and **Redo** are separate for each loop. Zoom in to see **Follow playback** beside the time-window slider. It pages through the phrase during video or score playback. Uncheck it to pin the window, or check it again to catch up. This preference is saved in this browser. Pan the time window without seeking, zoom around the working phrase, and fit or enlarge the chromatic pitch rows independently. **Done editing** closes the tools. In **Score options**, select any combination of staff, guitar tab, fretboard and piano, and place them under, beside or on the video.
+
+Selecting a note or break leaves the video playhead in place. In the editor, Space starts or pauses playback and Enter activates a focused control. The sticky transport has shortcuts to the loop start, the left edge of the visible timing window, the last playback start, and one second earlier or later. Hover over a transport icon for its label.
+
+In **Performance timing**, Shift-click events or drag a selection box from empty space. Shift-drag adds to the selection. On touch screens, turn on **Multi-select** and tap events. **Select all** (⌘A / Ctrl+A) includes the whole loop and its breaks. For a repeated wrong pitch, select one occurrence and choose **Select same pitch**. Drag horizontally to move the phrase in time. Drag a note vertically to transpose the selected pitches together, or drag a break onto a pitch row to assign it. Vertical drags preserve event timing. Left and right arrows select the previous or next event from the chart or the instrument. The chevrons beside the event name do the same on touch screens. Selection leaves the video playhead in place. Alt+Left/Right nudges by 20 ms and Shift+Left/Right by 1 ms. Up and down transpose by one semitone, or an octave with Shift. Delete removes the selection, Esc clears it, and each group edit takes one Undo. These shortcuts work with focus inside the timing editor.
+
+Add downbeats in **Bars** to show rhythmic notation. A short lead-in can appear automatically as a pickup. **Customize pickup** lets you set its start and length. A short ending after the last barline gets a final measure.
+
+Scores travel in file backups, Drive sync, and loop, video, and library links. Reload clients on an older build before syncing a compact Drive library that contains scores. The video share dialog lets you turn off **Include score**. Practice-list links carry the passage ranges, speeds and advance rules.
+
 ### At your next practice
 
 - **Find a phrase.** Search the **Loop library** by passage name, song, artist, channel, note, or tag. Play a result, then choose **Next** to move through the matches.

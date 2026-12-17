@@ -4,6 +4,7 @@ import { assemble, exportBackup, mergeShare, previewShare, type Backup, type Sha
 import { libraryLink, readLibraryLink } from './shareLink';
 import { useThemeAttrs } from './theme';
 import { fmtTime, type PracticeVideo } from '../../shared/practice';
+import { scoreEventDescription } from '../../shared/score';
 
 export function CopyLibraryLink() {
   const [message, setMessage] = useState('');
@@ -26,7 +27,7 @@ export function CopyLibraryLink() {
   }
   return <>
     <button onClick={() => void copy()}>Copy library link</button>
-    <p className="pr-fine">Anyone with the link can read the included loops, bookmarks and notes.</p>
+    <p className="pr-fine">Anyone with the link can read the included loops, bookmarks, scores and notes.</p>
     {message && <p role="status">{message}</p>}
     {manual && <input aria-label="Library share link" readOnly value={manual} onFocus={e => e.target.select()} />}
   </>;
@@ -80,9 +81,15 @@ export function SharedLibrary({ route, renderVideo }: {
   const conflictFields = review?.conflicts.map(({ local, shared }, index) =>
           <fieldset key={JSON.stringify([local.videoId, local.id])}>
             <legend>{backup?.videos.find(v => v.videoId === local.videoId)?.title || local.videoId}</legend>
-            {[local, shared].map((item, n) => <p key={n}><strong>{n ? 'Shared' : 'Local'} · {item.name}</strong><br />
+            {[local, shared].map((item, n) => <div key={n}><p><strong>{n ? 'Shared' : 'Local'} · {item.name}</strong><br />
               {fmtTime(item.startMs, true)}{item.endMs !== null && ' – ' + fmtTime(item.endMs, true)}
-              {item.tags?.slice().sort().map(t => ' #' + t).join('')}{item.notes && ' · ' + item.notes}</p>)}
+              {item.tags?.slice().sort().map(t => ' #' + t).join('')}{item.notes && ' · ' + item.notes}</p>
+              {item.score?.length ? <details>
+                <summary>{n ? 'Shared score' : 'Local score'} · {item.score.length} events</summary>
+                <ul>{item.score.map(event => <li key={event.id}>{scoreEventDescription(event)}</li>)}</ul>
+              </details> : !n && shared.score?.length ? <p>No local score</p> : null}
+              {n === 1 && !shared.score?.length && !!local.score?.length && <p>Shared link omits the score. Updating this passage keeps your local score.</p>}
+            </div>)}
             <label>Version to save <select value={choices[index] ?? 'local'} onChange={e => {
               const next = choices.slice(); next[index] = e.target.value as ShareChoice; setChoices(next);
             }}><option value="local">Keep local version</option><option value="shared">Use shared version</option><option value="both">Keep both</option></select></label>

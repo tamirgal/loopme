@@ -1,3 +1,4 @@
+import { noteSchema, noteOrder, type ScoreNote } from '../../../shared/score';
 import { z } from 'zod';
 import { speedSchema, ruleSchema, routineItemSchema, routineSchema, type Routine } from '../routineSchema';
 import type { Backup } from '../api';
@@ -8,6 +9,7 @@ export const listEntity = (id: string) => '@list:' + id;
 export const isListEntity = (id: string) => id.startsWith('@list:');
 type Field =
   | 'listSpeed'
+  | 'scoreNote'
   | 'starred'
   | 'loopSkip'
   | 'loopSpeed'
@@ -40,6 +42,7 @@ const pathSchema = z.tuple(
     z.string().min(1).nullable(),
     z.enum([
       'listSpeed',
+      'scoreNote',
       'starred',
       'loopSkip',
       'loopSpeed',
@@ -87,6 +90,7 @@ const keyOf = (v: string, i: string | null, f: Field, t?: string) =>
 export function editFileKind(key: string) {
   const [entity, , field] = pathOf(key);
   if (field === 'listSpeed' || field === 'loopSpeed') return 'speed-edits';
+  if (field === 'scoreNote') return 'score-edits';
   if (field === 'starred') return 'star-edits';
   if (field === 'loopSkip') return 'skip-edits';
   if (field === 'lastOpenedAt') return 'activity-edits';
@@ -99,14 +103,14 @@ export function validateBatch(raw: unknown): Batch {
     const p = pathSchema.parse(JSON.parse(w.key));
     const [, item, field, tag] = p,
       value = w.value;
-    const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing', 'starred'];
+    const itemFields = ['present', 'createdAt', 'tag', 'name', 'notes', 'timing', 'starred', 'scoreNote'];
     const videoFields = ['youtubeDate', 'lastOpenedAt', 'present', 'createdAt', 'tag', 'title', 'channel', 'artist', 'durationMs'];
     let valid =
       (isListEntity(p[0])
         ? item === null &&
           ['present', 'loopSkip', 'loopSpeed', 'listSpeed', 'listName', 'listRule', 'listItems', 'listEntry'].includes(field)
         : (item === null ? videoFields : itemFields).includes(field)) &&
-      p.length === (field === 'tag' || field === 'loopSkip' || field === 'loopSpeed' || field === 'listEntry' ? 4 : 3);
+      p.length === (field === 'scoreNote' || field === 'tag' || field === 'loopSkip' || field === 'loopSpeed' || field === 'listEntry' ? 4 : 3);
     if (field === 'loopSkip') valid &&= !!tag && typeof value === 'boolean';
     else if (field === 'listSpeed' || field === 'loopSpeed')
       valid &&= (field !== 'loopSpeed' || !!tag) && (value === false || (typeof value === 'number' && speedSchema.safeParse(value / 100).success));
@@ -124,6 +128,8 @@ export function validateBatch(raw: unknown): Batch {
         !!tag &&
         (value === false ||
           (typeof value === 'string' && routineItemSchema.parse(JSON.parse(value)).key === tag));
+    else if (field === 'scoreNote')
+      valid &&= uuid.safeParse(tag).success && (value === false || (typeof value === 'string' && noteSchema.parse(JSON.parse(value)).id === tag));
     else if (field === 'listName')
       valid &&= typeof value === 'string' && value.length > 0 && value.length <= 80;
     else if (field === 'tag')
@@ -153,6 +159,7 @@ export function project(b: Backup): Projection {
     put('createdAt', row.createdAt);
     for (const t of row.tags ?? []) put('tag', true, t);
     if ('id' in row) {
+      for (const note of row.score ?? []) put('scoreNote', JSON.stringify(noteSchema.parse(note)), note.id);
       if (row.starred) put('starred', true);
       put('name', row.name);
       put('notes', row.notes);
@@ -199,7 +206,7 @@ export function makeBatch(
     if (same(value, before.get(key))) continue;
     const [video, item, field] = pathOf(key);
     const present = keyOf(video, item, 'present');
-    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed' && field !== 'loopSkip' && field !== 'starred' && field !== 'youtubeDate')
+    if (value === undefined && field !== 'present' && field !== 'tag' && field !== 'listEntry' && field !== 'listSpeed' && field !== 'loopSpeed' && field !== 'loopSkip' && field !== 'starred' && field !== 'youtubeDate' && field !== 'scoreNote')
       continue;
     if (field === 'lastOpenedAt') {
       // A visit neither restores a deleted video nor supersedes a newer visit.
@@ -295,6 +302,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
   const oldVideos = new Map(local.videos.map((v) => [v.videoId, v]));
   const oldItems = new Map(local.items.map((i) => [JSON.stringify([i.videoId, i.id]), i]));
   const listEntries = new Map<string, Map<string, Routine['items'][number]>>();
+  const scores = new Map<string, ScoreNote[]>();
   const tags = new Map<string, string[]>();
   for (const [key, value] of chosen) {
     const [v, i, field, t] = pathOf(key);
@@ -306,6 +314,12 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
       if (typeof speed === 'number') item.speed = speed / 100;
       entries.set(t, item);
       listEntries.set(v, entries);
+    }
+    if (field === 'scoreNote' && typeof value === 'string') {
+      const entity = JSON.stringify([v, i]);
+      const notes = scores.get(entity) ?? [];
+      notes.push(noteSchema.parse(JSON.parse(value)));
+      scores.set(entity, notes);
     }
     if (field === 'tag' && value && t) {
       const entity = JSON.stringify([v, i]),
@@ -378,6 +392,7 @@ export function renderLibrary(registers: Registers, local: Backup, preferred: Pr
         updatedAt: oldItems.get(JSON.stringify([videoId, id]))?.updatedAt ?? createdAt,
         startMs: timing[0],
         endMs: timing[1],
+        score: scores.get(JSON.stringify([videoId, id]))?.sort(noteOrder),
         starred: get('starred') === true,
         name: get('name') as string,
         notes: get('notes') as string,

@@ -1,3 +1,4 @@
+import { scoreEventDescription, noteSchema } from '../../../shared/score';
 import { PracticeNav } from '../PracticeNav';
 import { useEffect, useState } from 'react';
 import { useThemeAttrs } from '../theme';
@@ -8,6 +9,7 @@ import { ruleLabel } from '../routines';
 import { routineItemSchema } from '../routineSchema';
 function describe(value: Value, field?: string) {
   if (field === 'youtubeDate' && value === false) return 'No publish date';
+  if (field === 'scoreNote' && typeof value === 'string') return scoreEventDescription(noteSchema.parse(JSON.parse(value)));
   if (field === 'starred') return value ? 'Starred' : 'Unstarred';
   if (field === 'loopSkip') return value ? 'Skip' : 'Play';
   if (field === 'loopSpeed' || field === 'listSpeed') return value === false ? (field === 'loopSpeed' ? 'Use list speed' : '1×') : Number(value) / 100 + '×';
@@ -33,6 +35,7 @@ const groupNames: Record<string, string> = {
   listSpeed: 'List speed',
   loopSpeed: 'Loop speed',
   loopSkip: 'Skipped loops',
+  scoreNote: 'Score notes',
   starred: 'Stars',
   listItems: 'Passage order',
   listEntry: 'List entries',

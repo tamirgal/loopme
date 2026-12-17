@@ -1,3 +1,7 @@
+import { ScoreButtons, useScoreDisplay } from './ScoreDisplay';
+import { ScoreReader } from './ScoreReader';
+import { useScoreHistory } from './useScoreHistory';
+import { ScoreEditor, type Instrument } from './ScoreEditor';
 import { useAnchoredDialog } from './useAnchoredDialog';
 import { ShelfVideoOptions } from './ShelfVideoOptions';
 import { VideoCredits, shelfUrl } from './CreditLink';
@@ -14,10 +18,11 @@ import { ShareButton } from './ShareVideo';
 import { SharedLibrary } from './ShareLibrary';
 import { BackupControls } from './BackupControls';
 import { namespace, routeSearch } from '../../shared/deployment';
+import { isPitched, type ScoreNote } from '../../shared/score';
 import './practice.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  clampView, fmtTime, fullView, isPoint, currentItemId, saveIntent, rangeComplete, recallOrder, routeKey, watchUrl,
+  clampView, fmtTime, fullView, isPoint, currentItemId, saveIntent, rangeComplete, recallOrder, routeKey, watchUrl, thumbnailUrl,
   type PracticeVideo, type PracticeLoop, type ShelfItem, type View,
 } from '../../shared/practice';
 import { artistSuggestions, libraryUrl, sameName, unionTags, type LibraryEntry, type TagCount } from '../../shared/practiceLibrary';
@@ -31,6 +36,8 @@ import { Timeline } from './Timeline';
 import { useThemeAttrs } from './theme';
 import { usePracticeSession } from './usePracticeSession';
 
+const emptyScore: ScoreNote[] = [];
+
 /** `#/` = landing; `#/video/<videoId>` = the player. `?sim=1` swaps in the simulated player (tests only). */
 export function PracticePage({ videoId, navigate, route }: { route?: string; videoId: string | null; navigate: (p: string) => void }) {
   if (route?.startsWith('#/practice-video/') || route?.startsWith('#/assignment/')) return <PracticeLists key={route} route={route}/>;
@@ -40,6 +47,7 @@ export function PracticePage({ videoId, navigate, route }: { route?: string; vid
   return videoId ? <PlayerView key={route ?? videoId} videoId={videoId} navigate={navigate} /> : <Landing navigate={navigate} params={new URLSearchParams(route?.split('?')[1])} />;
 }
 export const LIBRARY_ID = 'library';
+const instrumentKey = namespace + 'score-entry-instrument';
 
 /** "2 loops · 1 bookmark" — zero parts are left out; "no loops yet" when both are zero. */
 export function countsLabel(loops: number, points: number): string {
@@ -282,10 +290,35 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   const wrap = useRef<HTMLDivElement>(null);
   const [viewState, setViewState] = useState<View | null>(null);   // null = whole video
   // ---- keyboard: one window listener, routed by the pure `routeKey`
+  const [editorVideo, setEditorVideo] = useState<string | null>(null);
+  const [instrument, setInstrument] = useState<Instrument | null>(null);
+  function rememberInstrument(next: Instrument) {
+    setInstrument(next);
+    try { localStorage.setItem(instrumentKey, next); } catch { /* Keep the choice for this session. */ }
+  }
+  const editorVideoToggle = useRef<(() => void) | null>(null);
+  const togglePlayback = () => (editorVideoToggle.current ?? s.togglePlay)();
+  const [stackScore, setStackScore] = useState(() => window.matchMedia('(max-width: 1000px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1000px)');
+    const update = () => setStackScore(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  function closeEditor() {
+    setEditorVideo(null);
+    requestAnimationFrame(() => wrap.current?.querySelector<HTMLButtonElement>('[data-score-entry]')?.focus());
+  }
   const dispatchRef = useRef(s.dispatch); dispatchRef.current = s.dispatch;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      if (editorVideo && e.key === 'Escape' && el?.closest('.sc-panel')) {
+        e.preventDefault();
+        closeEditor();
+        return;
+      }
       const action = routeKey(e, {
         tag: el?.tagName ?? 'body', role: el?.getAttribute?.('role'), editable: !!el?.isContentEditable,
         type: el instanceof HTMLInputElement ? el.type : null,
@@ -294,11 +327,12 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
       if (snapshot && action.type === 'save') return;
       if (embedded && (action.type === 'recall' || action.type === 'save')) return;   // the library list is the list; saving belongs to the full player
       e.preventDefault();
-      dispatchRef.current(action);
+      if (action.type === 'toggle' && editorVideoToggle.current) editorVideoToggle.current();
+      else dispatchRef.current(action);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [embedded, snapshot]);
+  }, [embedded, snapshot, editorVideo]);
   // The YouTube iframe takes keyboard focus on click and then swallows every key. Reclaim it on
   // the next tick (the click itself has already been delivered to the player).
   useEffect(() => {
@@ -320,6 +354,56 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   const ordered = useMemo(() => recallOrder(s.loops), [s.loops]);
   const currentId = currentItemId(s.loops, s.range, s.selectedId);
   const passage = ordered.find((item) => item.id === currentId);
+  const scorable = passage && passage.endMs !== null && !passage.id.startsWith('tmp-') ? passage : null;
+  const editingScore = !!scorable && !snapshot && editorVideo === videoId;
+  const scoreHistory = useScoreHistory(editorVideo, scorable?.id ?? '',
+    changes => s.writeScoreChanges(scorable!.id, changes));
+  const scoredLoops = useMemo(() => ordered.filter(loop => loop.endMs !== null && !!loop.score?.length), [ordered]);
+  const hasScore = scoredLoops.length > 0;
+  const previewLoop = scorable ?? scoredLoops.find(loop => s.posMs >= loop.startMs && s.posMs < loop.endMs!) ?? scoredLoops[0];
+  const hasTab = !!previewLoop?.score?.some(note => isPitched(note) && note.string !== undefined);
+  const controls = useScoreDisplay(videoId, previewLoop?.id, hasScore, hasTab);
+  const [draft, setDraft] = useState({ loopId: '', ms: 0 });
+  const draftPosition = scorable?.id === draft.loopId ? draft.ms : scorable?.startMs ?? 0;
+  const playerReady = s.player.status === 'ready';
+  function seekInEditor(ms: number) {
+    if (!scorable) return;
+    setDraft({ loopId: scorable.id, ms });
+    if (playerReady) {
+      s.adapter.current?.pause();
+      s.seek(ms);
+    }
+  }
+  const awaitingPlayer = useRef(false);
+  useEffect(() => {
+    if (editingScore && playerReady && awaitingPlayer.current) {
+      awaitingPlayer.current = false;
+      if (s.adapter.current?.isPlaying()) s.adapter.current.pause();
+      s.seek(draftPosition);
+    }
+  }, [editingScore, playerReady, draftPosition, s.seek, s.adapter]);
+  function openEditor() {
+    if (!scorable) return;
+    const time = playerReady ? Math.round(s.currentMs.current()) : s.posMs;
+    const target = time < scorable.startMs || time >= scorable.endMs! ? scorable.startMs : time;
+    awaitingPlayer.current = !playerReady;
+    setDraft({loopId: scorable.id, ms: target});
+    if (playerReady) {
+      if (s.adapter.current?.isPlaying()) s.adapter.current.pause();
+      if (time !== target) s.seek(target);
+    }
+    controls.setOpen(false);
+    let next = instrument ?? (scorable.score?.length ? 'Staff' : 'Guitar');
+    try {
+      const saved = localStorage.getItem(instrumentKey);
+      if (saved === 'Guitar' || saved === 'Piano' || saved === 'Staff') next = saved;
+    } catch { /* Use the current choice when storage is unavailable. */ }
+    rememberInstrument(next);
+    setEditorVideo(videoId);
+    requestAnimationFrame(() => wrap.current?.querySelector<HTMLSelectElement>('.sc-loop-choice')?.focus());
+  }
+  useEffect(() => { setEditorVideo(null); awaitingPlayer.current = false; }, [videoId]);
+  useEffect(() => { controls.setOpen(false); }, [videoId, currentId]);
   const slotOf = (l: PracticeLoop) => ordered.findIndex((x) => x.id === l.id) + 1;
   const blocked = s.player.status === 'error';
   const intent = saveIntent(s.range);
@@ -347,10 +431,41 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   const libItem = currentId ?? (editWanted && s.loops.some((l) => l.id === editWanted) ? editWanted : null);
   const libHref = libraryLinkFor({ videoId, loopId: libItem }, true);
   const Root = embedded ? 'div' : 'main';
+  const placement = controls.display.placement;
+  const scoreButtons = videoIdOrNull &&
+    <ScoreButtons controls={controls} edit={snapshot ? undefined : editingScore ? closeEditor : openEditor}
+      canEdit={!!scorable} editing={editingScore} hasScore={hasScore} stackedBeside={stackScore || embedded} />;
+  const notes = previewLoop?.score ?? emptyScore;
+  const selectedViews = notes.length ? controls.display.views
+    : controls.display.views.filter(view => view === 'Fretboard' || view === 'Piano');
+  const multipleViews = selectedViews.length > 1;
+  const alignNotation = selectedViews.includes('Staff') && selectedViews.includes('Guitar tab');
+  let reader: React.ReactNode;
+  if (videoIdOrNull && controls.display.visible) {
+    if (selectedViews.length) {
+      const readers = selectedViews.map(view => (
+        <ScoreReader key={(previewLoop?.id ?? videoId) + ':' + view} notes={notes}
+          position={editingScore && !playerReady ? draftPosition : s.posMs}
+          start={previewLoop?.startMs ?? 0} end={previewLoop?.endMs ?? s.durationMs}
+          view={view} alignNotation={alignNotation && (view === 'Staff' || view === 'Guitar tab')}
+          label={multipleViews ? view + ' score' : undefined}
+          beside={placement === 'Beside'} seek={editingScore ? seekInEditor : ms => { if (playerReady) s.seek(ms); }} />
+      ));
+      reader = multipleViews
+        ? <section className="score-view-stack" aria-label="Playback score">{readers}</section>
+        : readers[0];
+    } else {
+      reader = <section className="score-reader sc-sheet-reader score-empty" aria-label="Playback score">
+        <div aria-hidden="true" className="score-empty-staff" />
+        <span>{!scorable && !snapshot ? 'Save a loop to start a score' : 'No score yet'}</span>
+      </section>;
+    }
+  }
   return (
-    <Root className={`pr pr-player${embedded ? ' embedded' : ''}`} {...themeAttrs} ref={wrap as React.RefObject<HTMLDivElement>} tabIndex={-1}>
+    <Root data-practice-tools data-score-mode={editingScore ? 'edit' : undefined} className={`pr pr-player${embedded ? ' embedded' : ''}`} {...themeAttrs} ref={wrap as React.RefObject<HTMLDivElement>} tabIndex={-1}>
       {embedded && videoIdOrNull &&
         <header className="pr-embed-top">
+          {scoreButtons}
           <div className="pr-titles"><h2 title={title}>{title}</h2>{(artist || channel) && <span className="pr-channel">{credits}</span>}</div>
           <a className="pr-yt" href={nav(videoId, null, currentId)} onClick={(e) => { e.preventDefault(); navigate(nav(videoId, posRound(s.posMs), currentId)); }}>Edit in full player →</a>
           <a className="pr-yt" href={watchUrl(videoId)} target="_blank" rel="noreferrer">YouTube ↗</a>
@@ -380,12 +495,13 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 aria-label="Open on YouTube (opens in a new tab)" title="Open on YouTube (opens in a new tab)">
                 <PracticeActionIcon name="youtube" />
               </a>
+              {scoreButtons}
             </div>
           </header>}
           <div className="pr-video">
             <div ref={s.hostRef} className={mirrored ? "pr-video-host mirrored" : "pr-video-host"} data-testid="video-host" />
             {embedded && !videoIdOrNull && <div className="pr-overlay pr-lib-empty" data-testid="lib-empty-player"><p>Choose a loop or bookmark to play</p></div>}
-            {videoIdOrNull && s.player.status === 'loading' && <div className="pr-overlay" role="status">Loading player…</div>}
+            {videoIdOrNull && s.player.status === 'loading' && <div className="pr-overlay sc-loading" role="status">{hasScore && !simDur && <img src={thumbnailUrl(videoId)} alt="" />}<span>Loading player…</span></div>}
             {s.player.status === 'error' && (
               <div className="pr-overlay pr-blocked" role="alert" data-testid="player-error">
                 <b>{s.player.kind === 'blocked' ? 'This video can’t be played here' : s.player.kind === 'network' ? 'Player unavailable' : 'Video unavailable'}</b>
@@ -394,8 +510,9 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 <span className="pr-fine">Your saved loops are still here.</span>
               </div>
             )}
+            {placement === 'On video' && reader}
           </div>
-
+          {(placement === 'Under' || placement === 'Beside' && (stackScore || embedded)) && reader}
           {s.autoplayBlocked && !s.playing && s.player.status === 'ready' && (
             <p className="pr-fine" role="status" data-testid="autoplay-blocked">
               Tap Play inside the YouTube video to start playback.
@@ -403,7 +520,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
           )}
           <div className="pr-controls pr-transport" role="group" aria-label="Playback">
             <div className="pr-playback-buttons">
-              <button onClick={s.togglePlay} disabled={blocked} className="pr-primary pr-play"
+              <button onClick={togglePlayback} disabled={!playerReady} className="pr-primary pr-play"
                 aria-label={s.playing ? 'Pause' : 'Play'} title={s.playing ? 'Pause (Space)' : 'Play (Space)'} data-testid="play">
                 <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
                   <path d={s.playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M6 3.5v17l14-8.5z'} />
@@ -447,6 +564,26 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 disabled={s.player.status !== 'ready' || !s.rates.some(r => r > s.rate)} onClick={() => s.stepSpeed(1)}>+</button>
             </div>
           </div>
+          {editingScore && scorable && instrument && <section className="sc-panel" aria-label="Free-time score"
+            onKeyDown={e => { if (e.key !== 'Escape' && !/^[1-9]$/.test(e.key)) e.stopPropagation(); }}>
+            <header className="sc-editor-heading">
+              <h2>Score editor</h2>
+              <select className="sc-loop-choice" aria-label="Loop to edit" value={scorable.id}
+                onChange={e => {
+                  const next = ordered.find(item => item.id === e.target.value);
+                  if (next) s.recall(next, false);
+                }}>
+                {ordered.filter(item => item.endMs !== null && !item.id.startsWith('tmp-')).map(item =>
+                  <option key={item.id} value={item.id}>{item.name} · {fmtTime(item.startMs, true)}</option>)}
+              </select>
+            </header>
+            <ScoreEditor videoToggleRef={editorVideoToggle} key={videoId + scorable.id} instrument={instrument} setInstrument={rememberInstrument}
+            loop={scorable} pos={playerReady ? s.posMs : draftPosition} playing={s.playing} position={() => playerReady ? s.currentMs.current() : draftPosition}
+            seek={seekInEditor}
+            history={scoreHistory}
+            transport={{ ready: playerReady, rate: s.rate, rates: s.rates, setRate: s.setSpeed,
+              play: ms => s.seek(ms, true), pause: () => s.adapter.current?.pause() }} />
+          </section>}
           <Timeline durationMs={s.durationMs} posMs={s.posMs} range={s.range} chapters={[]} activeIdx={-1}
             view={view} onView={setViewState} onSeek={s.seek} onRange={s.setRange} pins={s.loops.filter(isPoint).map((l) => l.startMs)}
             timingFields={<>
@@ -489,7 +626,8 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
           <p className="pr-status" role="status" aria-live="polite" data-testid="status">{s.message}</p>
         </section>
 
-        {!embedded && <aside className="pr-side">
+        {!embedded && <aside className={`pr-side${placement === 'Beside' && reader && !stackScore ? ' pr-side-with-score' : ''}`}>
+          {placement === 'Beside' && !stackScore && reader}
           <section className="pr-panel show" aria-label="Loops and bookmarks" data-testid="loops-panel">
             <div className="pr-panel-head pr-passages-head">
               <h2 className="pr-passages-title">Loops and bookmarks</h2>
@@ -526,7 +664,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                   <LoopRow readOnly={!!snapshot} key={l.id} loop={l} slot={slotOf(l)} active={currentId === l.id} editing={s.editingId === l.id} flash={s.flashId === l.id}
                     share={s.video && <ShareButton videoId={videoId} video={{ ...s.video, loops: s.loops }} passage={l} passageActions />}
                     playing={currentId === l.id && s.playing} playbackDisabled={s.player.status !== 'ready'}
-                    onPlaybackClick={() => currentId === l.id ? s.togglePlay() : s.recall(l, true)}
+                    onPlaybackClick={() => currentId === l.id ? togglePlayback() : s.recall(l, true)}
                     onSelect={() => s.recall(l, !!snapshot)} onEdit={(patch, immediate) => s.editLoop(l.id, patch, immediate)} onFlush={() => s.flushLoop(l.id)}
                     onTime={(which, text) => s.editLoopTime(l.id, which, text)}
                     onTag={(t) => navigate(libraryLinkFor({ tags: [t] }))} vocab={vocab} videoTags={videoTags}
@@ -591,7 +729,7 @@ function LoopRow({ share, readOnly, loop, slot, active, playing, playbackDisable
   const point = isPoint(loop);
   const playbackLabel = `${playing ? 'Pause' : 'Play'} ${point ? 'bookmark' : 'loop'} “${loop.name}”`;
   useEffect(() => { setName(loop.name); }, [loop.name]);
-  useEffect(() => { if (flash) li.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [flash]);
+  useEffect(() => { if (flash && !li.current?.closest('[data-score-mode=edit]')) li.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [flash]);
   useLayoutEffect(() => {
     const row = li.current;
     if (!editing || !row) return;

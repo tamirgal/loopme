@@ -41,7 +41,7 @@ export function packLibrary(backup: Backup) {
   const videos = backup.videos.map(v => {
     const items = groups.get(v.videoId) ?? [];
     const records = items.map(i => tuple([packId(i.id), i.startMs, i.endMs === null ? null : i.endMs - i.startMs, i.name], {
-      n: i.notes || undefined, t: i.tags, c: relative(i.createdAt, epoch), u: relative(i.updatedAt, Date.parse(i.createdAt)),
+      q: i.score?.length ? i.score : undefined, n: i.notes || undefined, t: i.tags, c: relative(i.createdAt, epoch), u: relative(i.updatedAt, Date.parse(i.createdAt)),
     }));
     const selected = items.findIndex(i => i.id === v.lastLoopId);
     const range = v.range;
@@ -77,7 +77,7 @@ export function unpackLibrary(bytes: Uint8Array) {
       const id = unpackId(packedId);
       const createdAt = dateAt(i.c, epoch);
       items.push({ videoId, id, startMs, endMs: duration === null ? null : startMs + duration, name,
-        notes: i.n ?? '', tags: i.t, createdAt, updatedAt: dateAt(i.u, Date.parse(createdAt)) });
+        score: i.q, notes: i.n ?? '', tags: i.t, createdAt, updatedAt: dateAt(i.u, Date.parse(createdAt)) });
       return id;
     });
     const createdAt = dateAt(v.c, epoch);

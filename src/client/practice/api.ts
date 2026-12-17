@@ -1,3 +1,4 @@
+import { matchesPitch, selectionChanges, type ScoreChange, type SelectionCommand, noteSchema, noteOrder, shiftedNoteTiming, latestNoteStart, type ScoreNote } from '../../shared/score';
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { z } from 'zod';
 import { buildLibrary, MAX_TAGS, normalizeTags, tagVocabulary } from '../../shared/practiceLibrary';
@@ -28,11 +29,13 @@ const videoSchema = z.object({
   range, lastLoopId: z.string().nullable(), createdAt: date, updatedAt: date, lastOpenedAt: date,
 }).strict();
 const itemSchema = z.object({
+  score: z.array(noteSchema).refine(ns => new Set(ns.map(n => n.id)).size === ns.length)
+    .transform(ns => ns.length ? ns.sort(noteOrder) : undefined).optional(),
   videoId: vid, id: z.string().min(1), name: z.string(), notes: z.string(), tags, starred: z.boolean().default(false).optional(),
   startMs: ms, endMs: ms.nullable(), createdAt: date, updatedAt: date,
 }).strict().refine(l => l.endMs === null || l.endMs - l.startMs >= MIN_LOOP_MS);
 const backupSchema = z.object({
-  format: z.literal('LoopMe'), version: z.literal([1,2]), lists:boundedArray(routineSchema, 2000, 'practice lists').optional(), videos: boundedArray(videoSchema, 2_000, 'videos'),
+  format: z.literal('LoopMe'), version: z.literal([1,2,3,4,5,6]), lists:boundedArray(routineSchema, 2000, 'practice lists').optional(), videos: boundedArray(videoSchema, 2_000, 'videos'),
   items: boundedArray(itemSchema, 10_000, 'loops and bookmarks'),
 }).strict().superRefine((b, ctx) => {
   if((b.version===1 && b.lists!==undefined) || (b.version===2 && !b.lists) || new Set(b.lists?.map(l=>l.id)).size!==(b.lists?.length??0))ctx.addIssue({code:'custom',message:'Invalid practice list collection.'});
@@ -51,17 +54,17 @@ interface Schema extends DBSchema {
   items: { key: [string, string]; value: Item; indexes: { byVideo: string } };
 }
 async function connect(name = namespace) {
-  const db = await openDB<Schema>(name, 4, { async upgrade(db, old, _version, tx) {
+  const db = await openDB<Schema>(name, 8, { async upgrade(db, old, _version, tx) {
     if (old < 1) {
       db.createObjectStore('videos', { keyPath: 'videoId' });
       db.createObjectStore('items', { keyPath: ['videoId', 'id'] }).createIndex('byVideo', 'videoId');
     }
     if(old<3){db.createObjectStore('lists',{keyPath:'id'});db.createObjectStore('migrations');}
     if (old < 2) db.createObjectStore('drive');
-    if (old > 0 && old < 4) {
+    if (old > 0 && old < 7) {
       let cursor = await tx.objectStore('items').openCursor();
       while (cursor) {
-        await cursor.update({ ...cursor.value, starred: false });
+        await cursor.update({ ...cursor.value, ...(old < 4 ? { starred: false } : {}), score: cursor.value.score ?? [] });
         cursor = await cursor.continue();
       }
     }
@@ -189,7 +192,16 @@ async function hydrated(tx: Tx, v: Video) {
   return assemble(v, await tx.objectStore('items').index('byVideo').getAll(v.videoId));
 }
 export function libraryBackup(videos:Video[],items:Item[],lists:Routine[]):Backup{
-  return lists.length?{format:'LoopMe',version:2,videos,items,lists}:{format:'LoopMe',version:1,videos,items};
+  let version: Backup['version'] = lists.length ? 2 : 1;
+  const records = items.map(({ score, ...item }) => {
+    if (!score?.length) return item;
+    for (const note of score) {
+      const required = note.bar ? 6 : note.cue || note.keySignature ? 5 : note.midi === null ? 4 : 3;
+      if (required > version) version = required;
+    }
+    return { ...item, score };
+  });
+  return { format: 'LoopMe', version, videos, items: records, ...(lists.length ? { lists } : {}) };
 }
 export const exportBackup = () => transaction('readonly',async tx=>libraryBackup(...await Promise.all([
   tx.objectStore('videos').getAll(),tx.objectStore('items').getAll(),tx.objectStore('lists').getAll()
@@ -215,6 +227,56 @@ async function allVideos() {
   return videos.map(v => assemble(v, groups.get(v.videoId) ?? []));
 }
 type StatePatch = Partial<Pick<Video,'tags'|'tagsRev'|'range'|'speed'|'title'|'channel'|'artist'|'durationMs'|'lastLoopId'>> & { positionMs?: number };
+async function writeScoreChanges(videoId: string, loopId: string, request: ScoreChange[] | SelectionCommand) {
+  return transaction('readwrite', async tx => {
+    const store = tx.objectStore('items');
+    const item = await store.get([videoId, loopId]);
+    if (!item || item.endMs === null) throw new Error('Select a saved loop to edit its score.');
+    const loopEnd = item.endMs;
+    const notes = item.score ?? [];
+    const changes = Array.isArray(request) ? request : selectionChanges(request, notes, item.startMs, loopEnd);
+    const ids = new Set(changes.map(change => change.id));
+    const original = new Map(notes.map(note => [note.id, note]));
+    const score = notes.filter(note => !ids.has(note.id));
+    const key = (n: ScoreNote) => n.at + '/' + n.midi;
+    const occupied = new Set(score.filter(n => n.midi !== null).map(key));
+    const edits = changes.map(({ id, change, expected, togglePitch }) => {
+      const previous = original.get(id);
+      const before = previous ? noteSchema.parse(previous) : null;
+      if (expected !== undefined && JSON.stringify(before) !== JSON.stringify(expected))
+        throw new Error('This note changed since your edit. Its latest version has been kept.');
+      let patch = change;
+      if (togglePitch && change) {
+        if (!before) throw new Error('This event has been removed.');
+        if (change.midi != null && matchesPitch(before, { ...change, midi: change.midi })) patch = { midi: null, string: undefined, fret: undefined, step: undefined, accidental: undefined };
+      }
+      if (before && expected === undefined && change?.at !== undefined && change.release === undefined) {
+        if (change.at < item.startMs || change.at > latestNoteStart(before, item.startMs, loopEnd))
+          throw new Error('Choose a start that keeps the event inside the loop.');
+        patch = { ...change, ...shiftedNoteTiming(before, change.at, loopEnd) };
+      }
+      const after = patch ? noteSchema.parse({ ...(expected === undefined ? previous : null), ...patch, id }) : null;
+      if (after) {
+        if (after.bar && (after.at < item.startMs || after.at > loopEnd))
+          throw new Error('Choose a barline time inside the loop.');
+        if (after.bar && score.some(n => n.bar && n.at === after.at))
+          throw new Error('A barline already exists at that time.');
+        if (after.cue && (after.at < item.startMs || after.at >= loopEnd || (after.release ?? loopEnd) > loopEnd))
+          throw new Error('Choose a cue time inside the loop.');
+        if (after.cue && score.some(n => n.at === after.at && n.cue?.kind === after.cue?.kind))
+          throw new Error('A cue of this kind already starts here. Edit the existing cue or choose another time.');
+        if (after.midi !== null && occupied.has(key(after))) throw new Error('This pitch already starts at that time.');
+        occupied.add(key(after));
+        score.push(after);
+      }
+      return { id, before, after };
+    });
+    score.sort(noteOrder);
+    await store.put(itemSchema.parse({ ...item, score, updatedAt: now() }));
+    return { score, edits };
+  });
+}
+
 export const practiceApi = {
   library: async () => buildLibrary(await allVideos()),
   tags: async () => tagVocabulary(await allVideos()),
@@ -263,6 +325,11 @@ export const practiceApi = {
     await tx.objectStore('videos').put({ ...record, lastLoopId: item.id, updatedAt: now() });
     return item;
   }),
+  writeScoreChanges,
+  async writeScoreNote(videoId: string, loopId: string, id: string, change: Partial<ScoreNote> | null, expected?: ScoreNote | null) {
+    const { score, edits } = await writeScoreChanges(videoId, loopId, [{ id, change, expected }]);
+    return { score, edit: edits[0] };
+  },
   patchLoop: (id: string, loopId: string, patch: Partial<Pick<PracticeLoop,'starred'|'tags'|'startMs'|'endMs'|'notes'|'name'>>) => transaction('readwrite', async tx => {
     const store = tx.objectStore('items');
     const old = await store.get([id,loopId]);
@@ -325,7 +392,7 @@ export async function importBackupFile(file: File, approve: (conflicts: string[]
 export type ShareChoice = 'local' | 'shared' | 'both';
 
 function samePassage(a: Item, b: Item) {
-  return a.name === b.name && a.notes === b.notes && a.startMs === b.startMs &&
+  return (!b.score || JSON.stringify(a.score) === JSON.stringify(b.score)) && a.name === b.name && a.notes === b.notes && a.startMs === b.startMs &&
     a.endMs === b.endMs && JSON.stringify(a.tags ?? []) === JSON.stringify(b.tags ?? []);
 }
 
@@ -371,7 +438,7 @@ export const mergeShare = (backup: Backup, review: SharePreview, choices: ShareC
     const items = tx.objectStore('items');
     for (const item of current.items) await items.add(item);
     for (const [index, conflict] of current.conflicts.entries()) {
-      if (choices[index] === 'shared') await items.put({ ...conflict.shared, starred: !!conflict.local.starred });
+      if (choices[index] === 'shared') await items.put({ ...conflict.shared, score: conflict.shared.score ?? conflict.local.score, starred: !!conflict.local.starred });
       if (choices[index] === 'both') await items.add({ ...conflict.shared, id: conflict.copyId });
     }
     return {};

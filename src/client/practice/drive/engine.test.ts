@@ -684,6 +684,17 @@ describe('compacted Drive generations', () => {
     await syncLedger(fresh.store, ledger, fresh.session, signal);
     expect((await fresh.read()).items[0].notes).toBe('slow');
   });
+  it('restores score notes and their stable IDs from a compact base on a fresh client', async () => {
+    const ledger = new FakeLedger(), signal = new AbortController().signal;
+    const source = await client(new MockDrive()), fresh = await client(new MockDrive());
+    await source.seed();
+    const note = { id: crypto.randomUUID(), midi: 63, at: 230, release: 600, string: 2, fret: 8 };
+    await source.edit(b => { b.items[0].score = [note]; });
+    await syncLedger(source.store, ledger, source.session, signal);
+    await rollover(ledger, await ledger.load(), (await source.store.state())!.registers, async () => {});
+    await syncLedger(fresh.store, ledger, fresh.session, signal);
+    expect((await fresh.read()).items[0].score).toEqual([note]);
+  });
   it('restores 10,000 successive note edits in one content download after automatic rollover', async () => {
     const ledger = new FakeLedger(),
       signal = new AbortController().signal;
@@ -1183,4 +1194,36 @@ describe('large returning libraries', () => {
     await b.sync();
     expect((await b.store.state())!.conflicts[0].values.sort()).toEqual(['Edit 24','Offline note']);
   });
+});
+
+it('merges independent score notes across clients and keeps releases and deletions', async () => {
+  const drive = new MockDrive(), a = await client(drive), b = await client(drive);
+  await a.seed(); await a.sync(); await b.sync();
+  const bass = { id: crypto.randomUUID(), midi: 48, at: 120, release: null };
+  const treble = { id: crypto.randomUUID(), midi: 67, at: 120, release: 510 };
+  await a.edit(lib => { lib.items[0].score = [bass]; });
+  await b.edit(lib => { lib.items[0].score = [treble]; });
+  await a.sync(); await b.sync(); await a.sync();
+  expect((await a.read()).items[0].score).toEqual([bass, treble]);
+  await a.edit(lib => { lib.items[0].score![0].release = 740; });
+  await b.edit(lib => { lib.items[0].score = [bass]; });
+  await b.sync(); await a.sync(); await b.sync();
+  expect((await b.read()).items[0].score).toEqual([{ ...bass, release: 740 }]);
+});
+
+it('syncs a passage after concurrent score additions pass the old per-passage limit', async () => {
+  const drive = new MockDrive(), a = await client(drive), b = await client(drive);
+  await a.seed(); await a.sync(); await b.sync();
+  const notes = Array.from({ length: 4096 }, () => ({
+    id: crypto.randomUUID(), midi: 60, at: 120, release: null,
+  }));
+  const other = { id: crypto.randomUUID(), midi: 67, at: 120, release: 510 };
+  await a.edit(lib => { lib.items[0].score = notes; });
+  await b.edit(lib => { lib.items[0].score = [other]; });
+  await a.sync(); await b.sync(); await a.sync();
+  for (const device of [a, b]) {
+    const score = (await device.read()).items[0].score;
+    expect(score).toHaveLength(notes.length + 1);
+    expect(score?.at(-1)).toEqual(other);
+  }
 });

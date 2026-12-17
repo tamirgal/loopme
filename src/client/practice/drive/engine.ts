@@ -822,7 +822,7 @@ export function resolveMany(store: Store, session: string, decisions: Decision[]
               key !== conflict.key &&
               v === videoId &&
               (itemId === null || i === itemId) &&
-              (f === 'present' || f === 'tag' || f === 'listEntry')
+              (f === 'present' || f === 'tag' || f === 'scoreNote' || f === 'listEntry')
             ) {
               writes.push({ key, value: false, replaces: Object.keys(candidates) });
             }

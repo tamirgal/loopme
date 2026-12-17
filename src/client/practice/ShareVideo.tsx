@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fmtTime, recallOrder, type PracticeVideo } from '../../shared/practice';
-import { practiceApi, type Backup } from './api';
+import { libraryBackup, practiceApi } from './api';
 import { libraryLink } from './shareLink';
 
 export function ShareIcon() {
@@ -10,14 +10,14 @@ export function ShareIcon() {
   </svg>;
 }
 
-function videoPayload({ loops, ...video }: PracticeVideo, selected: string[]): Backup {
+function videoPayload({ loops, ...video }: PracticeVideo, selected: string[], includeScore = true) {
   const ids = new Set(selected);
   const included = recallOrder(loops).filter(loop => ids.has(loop.id));
   const first = included[0];
-  return { format: 'LoopMe', version: 1, videos: [{ ...video, lastLoopId: first?.id ?? null,
+  return libraryBackup([{ ...video, lastLoopId: first?.id ?? null,
     lastPositionMs: first?.startMs ?? 0, range: { startMs: first?.startMs ?? null,
       endMs: first?.endMs ?? null, enabled: first?.endMs != null } }],
-    items: included.map(({ starred: _, ...loop }) => ({ ...loop, videoId: video.videoId })) };
+    included.map(({ starred: _, score, ...loop }) => ({ ...loop, score: includeScore ? score : undefined, videoId: video.videoId })), []);
 }
 
 type Props = { videoId: string; compact?: boolean; passageActions?: boolean; actionLabel?: string; video?: PracticeVideo; passage?: { id: string; name: string } };
@@ -86,6 +86,7 @@ function ShareDialog({ videoId, video, passage, close }: Props & { close: () => 
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [source, setSource] = useState<PracticeVideo>();
+  const [includeScore, setIncludeScore] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
   const [result, setResult] = useState<{ link?: string; message?: string }>({});
   const [feedback, setFeedback] = useState('');
@@ -106,11 +107,11 @@ function ShareDialog({ videoId, video, passage, close }: Props & { close: () => 
   useEffect(() => {
     if (!source) return;
     let active = true;
-    libraryLink(videoPayload(source, selected), 'video').then(link => {
+    libraryLink(videoPayload(source, selected, includeScore), 'video').then(link => {
       if (active) setResult({ link });
     }, error => { if (active) setResult({ message: error.message }); });
     return () => { active = false; };
-  }, [source, selected]);
+  }, [source, selected, includeScore]);
   function choose(ids: string[]) {
     setResult({}); setFeedback(''); setManual(false); setSelected(ids);
   }
@@ -134,7 +135,9 @@ function ShareDialog({ videoId, video, passage, close }: Props & { close: () => 
         <label key={loop.id}><input type="checkbox" checked={selected.includes(loop.id)} onChange={e => choose(e.target.checked ? [...selected, loop.id] : selected.filter(id => id !== loop.id))} />
           <span><strong>{loop.name}</strong><small>{fmtTime(loop.startMs, true)}{loop.endMs === null ? ' · Bookmark' : ' – ' + fmtTime(loop.endMs, true)}</small></span></label>)}</div>
     </>}
-    <p className="pr-fine">{selected.length ? 'Anyone with the link can read the selected passages, notes and tags.' : 'The link includes the video and its tags.'}</p>
+    {source?.loops.some(l => selected.includes(l.id) && l.score?.length) && <label><input type="checkbox" checked={includeScore}
+      onChange={e => { setResult({}); setIncludeScore(e.target.checked); }}/> Include score</label>}
+    <p className="pr-fine">{selected.length ? 'Anyone with the link can read the selected passages, notes and tags' + (includeScore && source?.loops.some(l => selected.includes(l.id) && l.score?.length) ? ', including their scores.' : '.') : 'The link includes the video and its tags.'}</p>
     <footer><button className="pr-primary" disabled={!result.link} onClick={copy}>Copy link</button>
       {typeof navigator.share === 'function' && <button disabled={!result.link} onClick={share}><ShareIcon /> Share…</button>}</footer>
     <div role="status">{result.message || feedback}</div>

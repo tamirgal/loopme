@@ -1,3 +1,4 @@
+import type { ScoreChange, SelectionCommand } from '../../shared/score';
 import { useYouTubeHost } from './youtubeHost';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -36,7 +37,7 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     const readOnly = async (): Promise<never> => { throw new Error('Add this video to your library to edit passages.'); };
     return {
       open: async () => snapshot, video: async () => snapshot, patchState: async () => snapshot,
-      addLoop: readOnly, patchLoop: readOnly, deleteLoop: readOnly,
+      writeScoreChanges: readOnly, addLoop: readOnly, patchLoop: readOnly, deleteLoop: readOnly,
     };
   }, [snapshot]);
   const shared = sim ? null : engine;
@@ -500,6 +501,11 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     flash(which === 'end' && isPoint(loop) ? `“${loop.name}” is now a loop (B added at ${fmtTime(res.ms, true)})` : `“${loop.name}” ${which === 'start' ? 'start' : 'end'} set to ${fmtTime(res.ms, true)}`);
     return null;
   }, [sync, setRange]);
+  async function writeScoreChanges(loopId: string, changes: ScoreChange[] | SelectionCommand) {
+    const { score, edits } = await api.writeScoreChanges(videoId, loopId, changes);
+    if (recordFor.current === videoId) setLoops(rows => rows.map(row => row.id === loopId ? { ...row, score } : row));
+    return edits;
+  }
   const deleteLoop = useCallback((id: string) => {
     setSelectedId((c) => (c === id ? null : c)); setEditingId((c) => (c === id ? null : c));
     setLoops((l) => l.filter((x) => x.id !== id));
@@ -526,6 +532,6 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     hostRef, adapter, selectedId, setSelectedId, editingId, setEditingId,
     autoplayBlocked, seek, togglePlay, play: playNow, setRange, setA, setB, toggleLoop, commitEndpoint, clearRange, restartFromA, restartFromB, loopOver, setSpeed, stepSpeed, saveLoop, bookmarkHere, recall,
     editLoop, flushLoop, editLoopTime, deleteLoop, setArtist, setVideoTags, retryVideoTags, tagState, tagsEpoch,
-    dispatch, bookmarkLinked,
+    dispatch, bookmarkLinked, writeScoreChanges, currentMs,
   };
 }

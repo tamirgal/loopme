@@ -71,6 +71,27 @@ it('rejects an oversized backup before reading the file', async () => {
   expect(read).not.toHaveBeenCalled();
 });
 
+it('preserves a local score when a shared passage omits it and reviews a supplied change', async () => {
+  const { previewShare, mergeShare, libraryBackup } = await import('./api');
+  const id = 'share-score';
+  const { loops: _, ...video } = await api.open(id);
+  const loop = await api.addLoop(id, { startMs: 100, endMs: 1100, name: 'Original' });
+  const note = { id: crypto.randomUUID(), midi: 60, at: 200, release: null };
+  await api.writeScoreNote(id, loop.id, note.id, note);
+  const item = { ...loop, videoId: id };
+  const withoutScore = libraryBackup([video], [item], []);
+  expect((await previewShare(withoutScore)).saved).toBe(1);
+  const renamed = libraryBackup([video], [{ ...item, name: 'Shared name' }], []);
+  await mergeShare(renamed, await previewShare(renamed), ['shared']);
+  expect((await api.video(id)).loops[0]).toMatchObject({ name: 'Shared name', score: [note] });
+  const newScore = [{ ...note, midi: 62 }];
+  const changed = libraryBackup([video], [{ ...item, name: 'Shared name', score: newScore }], []);
+  const review = await previewShare(changed);
+  expect(review.conflicts).toHaveLength(1);
+  await mergeShare(changed, review, ['shared']);
+  expect((await api.video(id)).loops[0].score).toEqual(newScore);
+});
+
 it.each([['videos', 2001], ['items', 10001]] as const)(
   'rejects excessive %s before visiting the first record', async (field, count) => {
     const records = new Array(count);
@@ -101,4 +122,100 @@ it('records a calendar date, rejects invalid dates and restores it from a backup
   expect((await api.shelf()).find(video => video.videoId === id)?.youtubeDate).toBe('2020-02-29');
   await api.setYouTubeDate(id, undefined);
   expect((await api.video(id)).youtubeDate).toBeUndefined();
+});
+
+it('exports, restores and updates individual notes of a scored passage without losing concurrent writes', async () => {
+  const video = 'scoretest01';
+  await api.open(video);
+  const loop = await api.addLoop(video, { startMs: 100, endMs: 1100 });
+  const low = { id: crypto.randomUUID(), midi: 60, at: 150, release: null };
+  const high = { id: crypto.randomUUID(), midi: 67, at: 150, release: 650 };
+  await Promise.all([api.writeScoreNote(video, loop.id, low.id, low), api.writeScoreNote(video, loop.id, high.id, high)]);
+  const changed = await api.writeScoreNote(video, loop.id, low.id, { midi: null });
+  expect(changed.score).toEqual([{ ...low, midi: null }, high]);
+  const silent = await api.writeScoreNote(video, loop.id, high.id, { midi: null });
+  expect(silent.score).toHaveLength(2);
+  await api.writeScoreNote(video, loop.id, low.id, { midi: low.midi });
+  await api.writeScoreNote(video, loop.id, high.id, { midi: high.midi });
+  const backup = await exportBackup();
+  expect(backup.version).toBe(3);
+  await api.deleteLoop(video, loop.id);
+  await importBackup(backup, () => true);
+  expect((await api.video(video)).loops[0].score).toEqual([low, high]);
+  await api.writeScoreNote(video, loop.id, low.id, { release: 800 });
+  const rest = { id: crypto.randomUUID(), at: 850, release: 950, midi: null };
+  await api.writeScoreNote(video, loop.id, rest.id, rest);
+  const withRest = await exportBackup();
+  expect(withRest.version).toBe(4);
+  await api.deleteLoop(video, loop.id);
+  await importBackup(withRest, () => true);
+  expect((await api.video(video)).loops[0].score).toContainEqual(rest);
+  await api.writeScoreNote(video, loop.id, rest.id, null);
+  await expect(api.writeScoreNote(video, loop.id, low.id, null, low)).rejects.toThrow('changed since your edit');
+  await api.writeScoreNote(video, loop.id, high.id, null);
+  expect((await api.video(video)).loops[0].score).toEqual([{ ...low, release: 800 }]);
+});
+
+it('moves a phrase through its own onsets and rolls back collisions and stale group undo', async () => {
+  const video = 'batchtest01';
+  await api.open(video);
+  const loop = await api.addLoop(video, { startMs: 100, endMs: 2000 });
+  const first = { id: crypto.randomUUID(), midi: 60, at: 200, release: 350 };
+  const second = { id: crypto.randomUUID(), midi: 60, at: 400, release: null };
+  const other = { id: crypto.randomUUID(), midi: 60, at: 800, release: null };
+  const events = [first, second, other];
+  await api.writeScoreChanges(video, loop.id, events.map(n => ({ id: n.id, change: n })));
+  const move = { ids: [first.id, second.id], action: 'move' as const, amount: 200 };
+  const moved = await api.writeScoreChanges(video, loop.id, move);
+  expect(moved.score).toEqual([{ ...first, at: 400, release: 550 }, { ...second, at: 600 }, other]);
+  await expect(api.writeScoreChanges(video, loop.id, move)).rejects.toThrow('already starts');
+  expect((await api.video(video)).loops[0].score).toEqual(moved.score);
+  await api.writeScoreNote(video, loop.id, second.id, { midi: 61 });
+  const undo = moved.edits.map(e => ({ id: e.id, change: e.before, expected: e.after }));
+  await expect(api.writeScoreChanges(video, loop.id, undo)).rejects.toThrow('changed since');
+  expect((await api.video(video)).loops[0].score?.[0]).toEqual(moved.score[0]);
+});
+
+it('toggles consecutive pitch taps against the stored event and preserves its timing', async () => {
+  const video = 'pitchtest01';
+  await api.open(video);
+  const loop = await api.addLoop(video, { startMs: 100, endMs: 2000 });
+  const rest = { id: crypto.randomUUID(), midi: null, at: 220, release: 710 };
+  await api.writeScoreNote(video, loop.id, rest.id, rest);
+  const tap = () => api.writeScoreChanges(video, loop.id, [{
+    id: rest.id, change: { midi: 60, string: 2, fret: 5 }, togglePitch: true,
+  }]);
+  const [on, off] = await Promise.all([tap(), tap()]);
+  expect(on.score).toEqual([{ ...rest, midi: 60, string: 2, fret: 5 }]);
+  expect(off.score).toEqual([rest]);
+});
+
+it('restores chord symbols and text together from a cue-only backup', async () => {
+  const video = 'cuebackup01';
+  await api.open(video);
+  const loop = await api.addLoop(video, { startMs: 100, endMs: 1600 });
+  const chord = { id: crypto.randomUUID(), at: 500, release: null, midi: null, cue: { kind: 'chord' as const, text: 'G7♭9' } };
+  const text = { ...chord, id: crypto.randomUUID(), release: 900, cue: { kind: 'text' as const, text: 'Hold the bass' } };
+  await api.writeScoreChanges(video, loop.id, [chord, text].map(change => ({ id: change.id, change })));
+  const backup = await exportBackup();
+  expect(backup.version).toBe(5);
+  await api.deleteLoop(video, loop.id);
+  await importBackup(backup, () => true);
+  expect((await api.video(video)).loops[0].score).toEqual(expect.arrayContaining([chord, text]));
+});
+
+it('round-trips pickup settings and barlines without retiming the notes', async () => {
+  const video = 'barbackup01';
+  await api.open(video);
+  const loop = await api.addLoop(video, { startMs: 100, endMs: 1600 });
+  const bar = { id: crypto.randomUUID(), midi: null, at: 450, release: null,
+    bar: { meter: '4/4' as const, tuplets: [0, 3, 5, 0] as (0 | 3 | 5)[], pickup: { at: 231, slots: 3 } } };
+  const end = { ...bar, id: crypto.randomUUID(), at: 1600, bar: { meter: '4/4' as const, tuplets: [] } };
+  const tone = { id: crypto.randomUUID(), midi: 60, at: 231, release: 370 };
+  await api.writeScoreChanges(video, loop.id, [bar, tone, end].map(change => ({ id: change.id, change })));
+  const backup = await exportBackup();
+  expect(backup.version).toBe(6);
+  await api.deleteLoop(video, loop.id);
+  await importBackup(backup, () => true);
+  expect((await api.video(video)).loops[0].score).toEqual([tone, bar, end]);
 });

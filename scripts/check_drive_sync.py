@@ -159,7 +159,7 @@ def connect(page, reconnect=False, conflict=False, check_download=False):
         expect(bar).to_have_attribute("max", "1")
         expect(bar).to_be_in_viewport()
         page.evaluate("window.resumeDownload()")
-    expect(page.locator(".drive-indicator")).to_have_text("Review edits" if conflict else "Synced")
+    expect(page.locator(".drive-indicator")).to_have_text("Review edits" if conflict else "Synced", timeout=20000)
     # Importing the first library may remove the dialog's anchor and dismiss it on the next frame.
     page.mouse.click(2, 2)
     expect(page.get_by_role("dialog", name="Google Drive sync")).to_have_count(0)
@@ -171,6 +171,17 @@ def create_practice_list(page, url, name):
     page.get_by_role("textbox",name="List name").fill(name)
     page.get_by_role("button",name="Create list").click()
     expect(page.get_by_role("heading",name=name,exact=True)).to_be_visible()
+
+
+def add_cue(page, kind, text, start):
+    page.get_by_role("button", name=f"Add {kind}", exact=True).click()
+    page.get_by_label(kind.capitalize(), exact=True).fill(text)
+    page.get_by_label("Cue start", exact=True).fill(start)
+    page.get_by_role("button", name="Save cue", exact=True).click()
+
+
+def cue_button(page, kind, text):
+    return page.get_by_role("button", name=f"Edit {kind}: {text}", exact=True)
 
 
 def benchmark_catchup(mock, laptop, client, url):
@@ -289,7 +300,30 @@ def run(browser, url, trial=False, benchmark=False):
     try:
         laptop = client(1280)
         laptop.goto(url+"#/video/aaaaaaaaaaa?sim=1")
+        if trial:
+            laptop.locator(".pr-timing summary").click()
+            for field, value in [("a-field", "1"), ("b-field", "5")]:
+                laptop.get_by_test_id(field).fill(value)
+                laptop.get_by_test_id(field).press("Enter")
         laptop.get_by_test_id("save-loop").click()
+        if trial:
+            laptop.get_by_role("button", name="Edit score", exact=True).click()
+            key = laptop.get_by_label("Key signature", exact=True)
+            key.select_option("G minor")
+            expect(key).to_have_value("G minor")
+            head = laptop.get_by_role("slider", name="Score playhead")
+            head.press("Home")
+            laptop.get_by_role("button", name="C4, string 3, fret 5", exact=True).click()
+            laptop.evaluate("window.__practiceSim.adapter.seek(1500)")
+            expect(head).to_have_value("1500")
+            laptop.get_by_role("button", name="Barline at playhead", exact=True).click()
+            head.press("End")
+            laptop.get_by_role("button", name="Barline at playhead", exact=True).click()
+            laptop.get_by_role("button", name=re.compile(r"^(Add|Customize) pickup$")).click()
+            expect(laptop.get_by_text("Preview · Pickup", exact=True)).to_be_visible()
+            add_cue(laptop, "chord symbol", "G7♭9", "1.5")
+            add_cue(laptop, "text cue", "Across the checkpoint", "1.625")
+            expect(cue_button(laptop, "text cue", "Across the checkpoint")).to_be_visible()
         expect(laptop.get_by_test_id("loop-row")).to_have_count(1)
         expect(laptop.locator(".drive-indicator")).to_have_text("Sync off")
         expect(laptop.locator(".drive-indicator svg mask")).to_have_count(1)
@@ -314,7 +348,7 @@ def run(browser, url, trial=False, benchmark=False):
         if mock.delay_feed:
             assert mock.direct_edit_checks > 0
             mock.delay_feed = False
-        assert mock.uploads == 1
+        assert mock.uploads == (2 if trial else 1)
         if benchmark:
             benchmark_catchup(mock, laptop, client, url)
             assert not errors, errors
@@ -325,7 +359,7 @@ def run(browser, url, trial=False, benchmark=False):
             # The first client seeded a v1 library. The second migrates its verified
             # contents. The first must explicitly approve rejoining the new format.
             root = next(f for f in mock.files.values() if f["metadata"]["appProperties"]["kind"]=="edits" and "legacy" in f["body"])
-            assert len(root["body"]["legacy"]) == 1
+            assert len(root["body"]["legacy"]) == 2
             phone.goto(url+"#/library")
             expect(phone.locator("[data-row]")).to_have_count(1)
             settings(laptop)
@@ -367,6 +401,15 @@ def run(browser, url, trial=False, benchmark=False):
             expect(phone.locator(".drive-indicator")).to_have_text("Synced")
             phone.goto(url+"#/lists")
             expect(phone.get_by_role("button",name="Checkpoint practice list",exact=False)).to_be_visible()
+            phone.goto(url+"#/video/aaaaaaaaaaa?sim=1")
+            phone.get_by_test_id("loop-row").locator(".pr-loop-row").click()
+            phone.get_by_role("button", name="Edit score", exact=True).click()
+            expect(cue_button(phone, "chord symbol", "G7♭9")).to_be_visible()
+            expect(cue_button(phone, "text cue", "Across the checkpoint")).to_be_visible()
+            expect(phone.get_by_label("Key signature", exact=True)).to_have_value("G minor")
+            expect(phone.get_by_role("group", name="Barlines")).to_be_visible()
+            phone.get_by_role("button", name=re.compile("^Seek to pickup at")).click()
+            expect(phone.get_by_text("Preview · Pickup", exact=True)).to_be_visible()
             assert not errors, errors
             return
         phone.goto(url+"#/library")
@@ -572,7 +615,97 @@ def run(browser, url, trial=False, benchmark=False):
         phone_star.click()
         expect(phone_star).to_have_count(0)
         expect(laptop_star).to_have_attribute("aria-pressed", "false", timeout=35000)
+        laptop.get_by_role("button", name="Edit score", exact=True).click()
+        score = laptop.get_by_role("region", name="Free-time score")
+        score.get_by_role("slider").press("Home")
+        score.get_by_role("button", name="C4, string 3, fret 5", exact=True).click()
+        phone.goto(url + "#/video/bbbbbbbbbbb?sim=1")
+        phone.get_by_test_id("loop-row").filter(has=phone.locator('[data-kind="loop"]')).locator(".pr-loop-row").click()
+        show = phone.get_by_role("button", name="Show score", exact=True)
+        expect(show).to_have_attribute("data-score-available", "true", timeout=35000)
+        show.click()
+        expect(phone.locator(".sc-printed-note")).to_have_count(1, timeout=35000)
+        phone.get_by_role("button", name="Edit score", exact=True).click()
+        phone.locator(".sc-tone").click()
+        start = phone.get_by_role("textbox", name="Note start")
+        start.fill("1.125")
+        start.press("Enter")
+        expect(laptop.locator(".sc-tone")).to_have_attribute("aria-label", "C4 at 1125 milliseconds", timeout=35000)
+        phone.get_by_role("button", name="Piano", exact=True).click()
+        phone.get_by_role("button", name="D4", exact=True).click()
+        expect(laptop.locator(".sc-tone")).to_have_attribute("aria-label", "D4 at 1125 milliseconds", timeout=35000)
+        phone.get_by_role("button", name="Undo", exact=True).click()
+        expect(laptop.locator(".sc-tone")).to_have_attribute("aria-label", "C4 at 1125 milliseconds", timeout=35000)
+        lit_key = phone.get_by_role("button", name="C4", exact=True)
+        expect(lit_key).to_have_attribute("aria-pressed", "true")
+        lit_key.click()
+        remote_rest = laptop.locator(".sc-tone[data-rest]")
+        expect(remote_rest).to_have_count(1, timeout=35000)
+        phone.get_by_role("textbox", name="Length", exact=True).fill("0.4")
+        phone.get_by_role("textbox", name="Length", exact=True).press("Enter")
+        remote_rest.click()
+        expect(laptop.get_by_role("textbox", name="Length", exact=True)).to_have_value("0:00.4", timeout=35000)
+        phone.locator(".sc-tone[data-rest]").click()
+        phone.get_by_role("button", name="F4", exact=True).click()
+        remote_note = laptop.locator(".sc-tone")
+        expect(remote_note).to_have_attribute("aria-label", "F4 at 1125 milliseconds", timeout=35000)
+        phone.get_by_role("button", name="Make break").click()
+        expect(remote_rest).to_have_attribute("aria-label", "Break at 1125 milliseconds", timeout=35000)
+        expect(laptop.get_by_role("textbox", name="Length", exact=True)).to_have_value("0:00.4")
+        phone.get_by_role("button", name="Forward 20 milliseconds").click()
+        phone.get_by_role("button", name="C4", exact=True).click()
+        phone.get_by_role("button", name="Select all", exact=True).click()
+        selection = phone.get_by_role("group", name="Edit selected events")
+        selection.get_by_role("button", name="+20 ms", exact=True).click()
+        expect(remote_rest).to_have_attribute("aria-label", "Break at 1145 milliseconds", timeout=35000)
+        expect(score.get_by_role("button", name="C4 at 1165 milliseconds", exact=True)).to_be_visible()
+        selection.get_by_role("button", name="Delete selection").click()
+        expect(laptop.locator(".sc-tone")).to_have_count(0, timeout=35000)
+        phone.get_by_role("button", name="Undo", exact=True).click()
+        expect(laptop.locator(".sc-tone")).to_have_count(2, timeout=35000)
+        phone.get_by_role("button", name="Redo", exact=True).click()
+        expect(laptop.locator(".sc-tone")).to_have_count(0, timeout=35000)
+        laptop_key = laptop.get_by_label("Key signature", exact=True)
+        phone_key = phone.get_by_label("Key signature", exact=True)
+        laptop_key.select_option("E♭ major")
+        expect(phone_key).to_have_value("E♭ major", timeout=35000)
+        phone_key.select_option("D major")
+        expect(laptop_key).to_have_value("D major", timeout=35000)
+        phone_key.select_option("")
+        expect(laptop_key).to_have_value("", timeout=35000)
+        score_head = score.get_by_role("slider", name="Score playhead")
+        score_head.press("Home")
+        laptop.get_by_role("button", name="Barline at playhead", exact=True).click()
+        score_head.press("End")
+        laptop.get_by_role("button", name="Barline at playhead", exact=True).click()
+        phone_bar = phone.get_by_role("button", name="Select barline 1 at 0:01.0", exact=True)
+        expect(phone_bar).to_be_visible(timeout=35000)
+        phone_bar.click()
+        phone.get_by_label("Beat 2 subdivision", exact=True).select_option("3")
+        laptop.get_by_role("button", name="Select barline 1 at 0:01.0", exact=True).click()
+        expect(laptop.get_by_label("Beat 2 subdivision", exact=True)).to_have_value("3", timeout=35000)
+        phone.get_by_role("button", name="Delete barline", exact=True).click()
+        expect(laptop.get_by_role("button", name="Select barline 1 at 0:01.0", exact=True)).to_have_count(0, timeout=35000)
+        # Chord and text cues at the same instant are independent edits across devices.
+        add_cue(laptop, "chord symbol", "Dm7", "1.375")
+        add_cue(phone, "text cue", "Let it ring", "1.375")
+        remote_chord = cue_button(phone, "chord symbol", "Dm7")
+        remote_text = cue_button(laptop, "text cue", "Let it ring")
+        expect(remote_chord).to_be_visible(timeout=35000)
+        expect(remote_text).to_be_visible(timeout=35000)
+        remote_chord.click()
+        phone.get_by_label("Chord symbol", exact=True).fill("D♭maj7/F")
+        phone.get_by_label("Cue start", exact=True).fill("2.125")
+        phone.get_by_role("button", name="Save cue", exact=True).click()
+        revised = cue_button(laptop, "chord symbol", "D♭maj7/F")
+        expect(revised).to_be_visible(timeout=35000)
+        revised.click()
+        assert laptop.get_by_label("Cue start", exact=True).input_value().endswith("2.125")
+        laptop.get_by_role("button", name="Delete cue", exact=True).click()
+        expect(cue_button(phone, "chord symbol", "D♭maj7/F")).to_have_count(0, timeout=35000)
+        expect(cue_button(phone, "text cue", "Let it ring")).to_be_visible()
         phone.goto(url + "#/lists")
+        laptop.get_by_role("button", name="Done editing").click()
         laptop.get_by_role("link", name="Practice all loops").click()
         laptop.get_by_role("button", name="Save to list").click()
         laptop.get_by_label("List name").fill("Speed study")
@@ -617,7 +750,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         dest = Path(tmp)/"loopme"
         subprocess.run(["npm","run","build","--","--outDir",str(dest)], cwd=ROOT, check=True,
-                       env={**os.environ,"VITE_GOOGLE_CLIENT_ID":"mock.apps.googleusercontent.com","VITE_DRIVE_COMPACTION_TRIAL":"true","VITE_DRIVE_COMPACTION_INTERVAL":"3"})
+                       env={**os.environ,"VITE_GOOGLE_CLIENT_ID":"mock.apps.googleusercontent.com","VITE_DRIVE_COMPACTION_TRIAL":"true","VITE_DRIVE_COMPACTION_INTERVAL":"4"})
         (Path(tmp)/"drive-compact-trial").symlink_to(dest,target_is_directory=True)
         with ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=tmp)) as server:
             threading.Thread(target=server.serve_forever,daemon=True).start()

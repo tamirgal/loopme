@@ -1,3 +1,4 @@
+import { scoreEventDescription } from '../../../shared/score';
 import type { Backup } from '../api';
 import { ruleLabel } from '../routines';
 import { listEntity, project, same } from './model';
@@ -68,9 +69,10 @@ export function planRecovery(
       if (!locked && choices[id] === 'device') Object.assign(dest, { [field]: v[field] });
     }
   }
-  const content = (i: Item) => [i.name, i.startMs, i.endMs, i.notes, !!i.starred, [...(i.tags ?? [])].sort()];
+  const content = (i: Item) => [i.name, i.startMs, i.endMs, i.notes, i.score ?? [], !!i.starred, [...(i.tags ?? [])].sort()];
   const show = (i: Item) =>
-    [i.name, i.starred ? 'Starred' : 'Unstarred', i.startMs + '–' + (i.endMs ?? 'bookmark') + ' ms', i.notes, (i.tags ?? []).join(', ')]
+    [i.name, i.starred ? 'Starred' : 'Unstarred', i.startMs + '–' + (i.endMs ?? 'bookmark') + ' ms',
+      i.notes, ...(i.score ?? []).map(scoreEventDescription), (i.tags ?? []).join(', ')]
       .filter(Boolean)
       .join('\n');
   for (const i of device.items) {
@@ -102,7 +104,7 @@ export function planRecovery(
     });
     const choice = choices[id];
     if (choice === 'device' && !locked) {
-      if (existing) Object.assign(existing, structuredClone(i));
+      if (existing) Object.assign(existing, structuredClone(i), { score: structuredClone(i.score) });
       else {
         addVideo(sourceVideos.get(i.videoId)!);
         library.items.push(structuredClone(i));

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { closestTimingPoint, readTimingZoom, rememberTiming, type SnapMode } from './scoreTimingPreferences';
-import type { BarMarker } from '../../shared/scoreBars';
+import { barGridPoints, type BarMarker, type BarSpan } from '../../shared/scoreBars';
 import { fmtPrecise } from '../../shared/practice';
 import { boundedShift, selectionChanges, type SelectionCommand, noteLabel, timedEvents, pitchName, writtenPitch, staffPitch, type ScoreNote } from '../../shared/score';
 
@@ -19,7 +19,7 @@ type Drag = {
 /** A free-time phrase: horizontal distance is elapsed recording time, including silence. */
 export function ScoreTimeline({
   notes,
-  markers, visitMarker, selectedMarker, snapMarker, moveMarker, park, snapMode, pickupStart, scoreEnd,
+  markers, spans, visitMarker, selectedMarker, snapMarker, moveMarker, park, snapMode, pickupStart, scoreEnd,
   start,
   end,
   keySignature,
@@ -33,6 +33,7 @@ export function ScoreTimeline({
 }: {
   notes: ScoreNote[];
   markers: BarMarker[];
+  spans: BarSpan[];
   pickupStart?: number;
   scoreEnd?: number;
   visitMarker: (marker: BarMarker, play?: boolean) => void;
@@ -339,13 +340,15 @@ export function ScoreTimeline({
   function seekTrack(e: MouseEvent<HTMLElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     const fraction = (((e.clientX - r.left) / r.width) * 100 - 3) / 94;
-    if (!multi && !e.shiftKey && !e.currentTarget.classList.contains('sc-grid-ruler')) setSelected([]);
+    if (!multi && !e.shiftKey && !e.currentTarget.matches('.sc-grid-ruler,.sc-beat-ruler')) setSelected([]);
     seek(Math.round(start + Math.max(0, Math.min(1, fraction)) * (end - start)));
   }
   const cursor = position >= start && position <= end &&
     <i aria-hidden="true" className="sc-cursor" style={{ left: x(position) + '%' }} />;
   const snapGuide = snapAt !== undefined && snapAt >= start && snapAt <= end &&
     <i aria-hidden="true" className="sc-note-snap" style={{ left: x(snapAt) + '%' }} />;
+  const visibleBeatPoints = spans.filter(bar => bar.end >= start && bar.marker.at <= end)
+    .flatMap(barGridPoints).filter(point => point.at >= start && point.at <= end);
   return (
     <div ref={grid} tabIndex={-1} className="sc-grid" data-multi={multi || undefined} data-compact-rows={rowHeight < 14 || undefined} style={{ '--sc-row': rowHeight + 'px' } as CSSProperties}
       onPointerDownCapture={e => {
@@ -457,11 +460,17 @@ export function ScoreTimeline({
           </button>;
         })}
       </div>}
+      {visibleBeatPoints.some(point => point.subdivision === 0) && <div className="sc-beat-ruler" role="group" aria-label="Beats" onClick={seekTrack}>
+        {visibleBeatPoints.filter(point => point.subdivision === 0).map(({ at, beat }) =>
+          <small key={at} style={{ left: x(at) + '%' }}>{beat}</small>)}
+      </div>}
       <div className="sc-pitch-scroll" ref={pitchScroll} tabIndex={0} role="region" aria-label="Pitch lanes, scroll for other octaves">
         <div className="sc-pitch-sheet">
           <div className="sc-pitch-rows" aria-hidden="true">{pitchRows}</div>
           <div className="sc-roll" onPointerDown={beginBox} aria-label="Performance timeline" onClick={seekTrack}>
             {ticks.map(t => <i aria-hidden="true" key={t} className="sc-grid-tick" style={{ left: x(loopStart + t) + '%' }} />)}
+            {visibleBeatPoints.map(({ at, subdivision }) => <i key={at} aria-hidden="true"
+              className={subdivision ? 'sc-grid-tick sc-grid-subdivision' : 'sc-grid-tick sc-grid-beat'} style={{ left: x(at) + '%' }} />)}
             {scoreBoundaries.map(({ at, label }) =>
               <i key={label} aria-hidden="true" className="sc-grid-tick sc-grid-barline" style={{ left: x(at) + '%' }} />)}
             {markers.filter(marker => marker.at >= start && marker.at <= end).map(marker =>

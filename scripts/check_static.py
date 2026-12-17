@@ -1305,6 +1305,22 @@ def check_thirty_seconds(browser, base):
             for name in ("Staff score", "Guitar tab score"):
                 view = reader.get_by_role("region", name=name, exact=True)
                 expect(view.get_by_role("button", name=re.compile("thirty-second$"))).to_have_count(4)
+            expect(editor.locator('.sc-grid-beat')).not_to_have_count(0)
+            expect(editor.locator('.sc-beat-ruler')).to_be_visible()
+            editor.locator('.sc-tone[aria-label="B♭4 at 1248 milliseconds"]').press("Enter")
+            expect(preview.get_by_role("button", name="B♭4, thirty-second", exact=True)).to_have_attribute("aria-pressed", "true")
+            preview.get_by_role("button", name="A4, eighth, tied", exact=True).locator("ellipse").click()
+            for pitch in ("B♭4", "A4", "G4", "E4"):
+                preview.get_by_role("button", name=pitch + ", thirty-second", exact=True).press("Shift+Enter")
+            expect(preview.locator('[aria-pressed="true"]')).to_have_count(5)
+            bars.get_by_text("Beat and length", exact=True).click()
+            bars.get_by_role("button", name="Apply timing", exact=True).click()
+            expect(editor.locator('.sc-tone[aria-label="B♭4 at 1250 milliseconds"]')).to_have_count(1)
+            expect(editor.locator('.sc-tone[aria-label="A4 at 750 milliseconds"]')).to_have_count(1)
+            editor.get_by_role("button", name="Undo", exact=True).click()
+            expect(editor.locator('.sc-tone[aria-label="B♭4 at 1248 milliseconds"]')).to_have_count(1)
+            editor.get_by_role("button", name="Redo", exact=True).click()
+            expect(editor.locator('.sc-tone[aria-label="B♭4 at 1250 milliseconds"]')).to_have_count(1)
             page.reload()
             row.click()
             page.get_by_role("button", name="Edit score", exact=True).click()
@@ -1312,8 +1328,8 @@ def check_thirty_seconds(browser, base):
             expect(beat).to_have_value("8")
             if width == 1728:
                 editor.get_by_label("Notation speed").select_option("0.5")
-                editor.get_by_role("button", name="Select B♭4 at 0:01.248", exact=True).click()
-                assert page.evaluate("window.__practiceSim.adapter.getTimeMs()") == 1248
+                editor.get_by_role("button", name="Select B♭4 at 0:01.250", exact=True).click()
+                assert page.evaluate("window.__practiceSim.adapter.getTimeMs()") == 1250
                 editor.get_by_role("button", name="Play video", exact=True).click()
                 page.wait_for_function("window.__practiceSim.adapter.isPlaying() && window.__practiceSim.adapter.getTimeMs() > 1250")
                 page.evaluate("window.__practiceSim.adapter.seek(2850)")
@@ -1335,9 +1351,11 @@ def check_thirty_seconds(browser, base):
                     guest.goto(base + "#/video/" + video_id + "?sim=1")
                     guest.get_by_test_id("loop-row").locator(".pr-loop-row").click()
                     guest.get_by_role("button", name="Show score", exact=True).click()
-                    guest.evaluate("window.__practiceSim.adapter.seek(1248)")
+                    guest.evaluate("window.__practiceSim.adapter.seek(1250)")
                     shared = guest.get_by_role("region", name="Playback score")
                     expect(shared.get_by_role("button", name=re.compile("thirty-second$"))).to_have_count(8)
+                    guest.get_by_role("button", name="Edit score", exact=True).click()
+                    expect(guest.get_by_role("button", name="Select B♭4 at 0:01.250", exact=True)).to_be_visible()
 
 
 def check_shelf_filters(browser, base):

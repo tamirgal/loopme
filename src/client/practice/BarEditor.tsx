@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
 import { fmtPrecise, parseTimeInput } from '../../shared/practice';
-import { activeEvents, isPitched, timedEvents, type ScoreChange, type ScoreNote } from '../../shared/score';
-import { barSpans, beatSubdivisions, meterBeats, meters, notationSpans, onsetTimes, pickupGrid, quantizeBar, suggestedPickupSlots, type BarMarker, type BarSetting, type BarSpan } from '../../shared/scoreBars';
+import { activeEvents, isPitched, noteLabel, noteOrder, timedEvents, type BeatArrangement, type ScoreChange, type ScoreNote, type SelectionCommand } from '../../shared/score';
+import { barGridPoints, barSpans, beatSubdivisions, meterBeats, meters, notationSpans, onsetTimes, pickupGrid, quantizeBar, rhythmNames, suggestedPickupSlots, type BarMarker, type BarSetting, type BarSpan } from '../../shared/scoreBars';
 import { ScoreIconButton } from './ScoreIconButton';
 import { BarStaff } from './BarStaff';
 import { closestTimingPoint } from './scoreTimingPreferences';
 
-export function BarEditor({ markers, notes, cues, start, end, position, playhead, noteSnapPoints, selected, selectedMarker, selectMarker, visit, keySignature, seek, write }: {
+export function BarEditor({ markers, notes, cues, start, end, position, playhead, noteSnapPoints, selected, selectedMarker, selectMarker, visit, keySignature, seek, write, rollSelection, multi }: {
   markers: BarMarker[]; notes: ScoreNote[]; cues: ScoreNote[]; start: number; end: number; position: () => number; playhead: number;
   noteSnapPoints: number[];
   selected?: ScoreNote; selectedMarker: string; selectMarker: (id: string) => void;
   visit: (marker: BarMarker, play?: boolean) => void;
-  keySignature: string; seek: (at: number) => void; write: (changes: ScoreChange[]) => Promise<void>;
+  keySignature: string; seek: (at: number) => void; write: (changes: ScoreChange[] | SelectionCommand) => Promise<void>;
+  rollSelection: string[]; multi: boolean;
 }) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -147,7 +148,9 @@ export function BarEditor({ markers, notes, cues, start, end, position, playhead
     {previewSpans.length > 0 && <div className="sc-bar-preview" role="group" aria-label="Bar preview">
       {currentSpan ? <>
         <strong>Preview · {currentSpan.pickup ? 'Pickup' : 'Bar ' + currentSpan.number}</strong>
-        <BarPreview span={currentSpan} notes={notes} timed={timed} cues={cues} loopEnd={end} position={playhead} keySignature={keySignature} seek={seek} />
+        <BarPreview key={currentSpan.marker.id} span={currentSpan} notes={notes} timed={timed} cues={cues} loopEnd={end} position={playhead}
+          keySignature={keySignature} seek={seek} rollSelection={rollSelection} multi={multi}
+          arrange={(ids, arrangement) => write({ ids, action: 'arrange', amount: 0, arrangement })} />
       </> : <p>Move the playhead between two barlines to preview a bar.</p>}
     </div>}
     {error && <p role="alert">{error}</p>}
@@ -171,10 +174,65 @@ function BeatSubdivisions({ bar, pending, change }: {
   </div>;
 }
 
-function BarPreview({ span, notes, timed, cues, loopEnd, position, keySignature, seek }: {
-  span: BarSpan; notes: ScoreNote[]; timed: ReturnType<typeof timedEvents>; cues: ScoreNote[]; loopEnd: number; position: number; keySignature: string; seek: (at: number) => void;
+function BarPreview({ span, notes, timed, cues, loopEnd, position, keySignature, seek, rollSelection, multi, arrange }: {
+  span: BarSpan; notes: ScoreNote[]; timed: ReturnType<typeof timedEvents>; cues: ScoreNote[]; loopEnd: number;
+  position: number; keySignature: string; seek: (at: number) => void;
+  rollSelection: string[]; multi: boolean; arrange: (ids: string[], command: BeatArrangement) => Promise<void>;
 }) {
   const rhythm = useMemo(() => quantizeBar(span, timed), [span, timed]);
-  return <BarStaff span={span} rhythm={rhythm} cues={cues} position={position}
-    active={activeEvents(notes, position, loopEnd)} keySignature={keySignature} seek={seek} />;
+  const [staffSelection, setStaffSelection] = useState<{ roll: string[]; ids: string[] }>();
+  const onStaff = staffSelection?.roll === rollSelection;
+  const ids = onStaff ? staffSelection.ids : rollSelection;
+  const selected = notes.filter(note => ids.includes(note.id) && rhythm.parts.some(part => part.note?.id === note.id)).sort(noteOrder);
+  const canEdit = selected.length > 0 && selected.length === ids.length && (onStaff || selected[0].at >= span.marker.at);
+  function choose(id: string, extend: boolean) {
+    let next = [id];
+    if (extend || multi) next = ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id];
+    setStaffSelection({ roll: rollSelection, ids: next });
+  }
+  return <>
+    <BarStaff span={span} rhythm={rhythm} cues={cues} position={position} selection={{ ids, choose }}
+      active={activeEvents(notes, position, loopEnd)} keySignature={keySignature} seek={seek} />
+    {canEdit && <BeatEdit
+      key={JSON.stringify([span.marker.bar, selected.map(note => note.id)])}
+      span={span} notes={selected} rhythm={rhythm} apply={command => arrange(ids, command)} />}
+  </>;
+}
+
+function BeatEdit({ span, notes, rhythm, apply }: {
+  span: BarSpan; notes: ScoreNote[]; rhythm: ReturnType<typeof quantizeBar>;
+  apply: (command: BeatArrangement) => Promise<void>;
+}) {
+  const points = barGridPoints(span);
+  const continuation = notes[0].at < span.marker.at;
+  const first = Math.max(span.marker.at, notes[0].at);
+  const nearest = points.reduce((best, point) => Math.abs(point.at - first) < Math.abs(best.at - first) ? point : best, points[0]);
+  const [slot, setSlot] = useState(nearest.index);
+  const [values, setValues] = useState(() => notes.map(note => rhythm.parts.find(part => part.note?.id === note.id)?.denominator ?? 8));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  async function assign() {
+    setPending(true);
+    setError('');
+    try { await apply({ barId: span.marker.id, slot: continuation ? points[0].index : slot, values }); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not change the beat assignment.'); }
+    finally { setPending(false); }
+  }
+  return <details>
+    <summary>Beat and length</summary>
+    <form className="sc-beat-edit" onSubmit={e => { e.preventDefault(); void assign(); }}>
+      <label>Start<select value={continuation ? points[0].index : slot} disabled={pending || continuation}
+        onChange={e => setSlot(Number(e.target.value))}>
+        {points.map(point => <option key={point.index} value={point.index}>Beat {point.beat}
+          {point.subdivision > 0 ? ` + ${point.subdivision}/${point.count}` : ''}</option>)}
+      </select></label>
+      {notes.map((note, i) => <label key={note.id}>{noteLabel(note)}{note.at < span.marker.at ? ' continuation' : ''}
+        <select aria-label={`Length of ${noteLabel(note)} ${i + 1}`} value={values[i]} disabled={pending}
+          onChange={e => setValues(values.map((value, index) => index === i ? Number(e.target.value) : value))}>
+          {Object.entries(rhythmNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+        </select></label>)}
+      <button type="submit" disabled={pending}>Apply timing</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+  </details>;
 }

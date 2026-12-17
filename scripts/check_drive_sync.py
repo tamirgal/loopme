@@ -419,6 +419,22 @@ def run(browser, url, trial=False, benchmark=False):
             phone.get_by_role("region", name="Free-time score").get_by_role(
                 "button", name="C4 at 1000 milliseconds", exact=True).press("Enter")
             expect(phone.get_by_text("Grace notes · D4", exact=True)).to_be_visible()
+            phone.get_by_role("region", name="Bars").get_by_role(
+                "button", name=re.compile(r"^Select barline 1 at")).click()
+            preview = phone.get_by_role("group", name="Bar preview", exact=True)
+            preview.get_by_role("button", name=re.compile(r"^C4, .*tied$")).press("Enter")
+            preview.get_by_text("Beat and length", exact=True).click()
+            preview.get_by_role("combobox", name="Length of C4 1", exact=True).select_option("8")
+            preview.get_by_role("button", name="Apply timing", exact=True).click()
+            expect(preview.get_by_role("button", name="C4, eighth, tied", exact=True)).to_be_visible()
+            laptop.goto(url+"#/video/aaaaaaaaaaa?sim=1")
+            laptop.get_by_test_id("loop-row").locator(".pr-loop-row").click()
+            laptop.get_by_role("button", name="Edit score", exact=True).click()
+            laptop.get_by_role("region", name="Bars").get_by_role(
+                "button", name=re.compile(r"^Select barline 1 at")).click()
+            remote_preview = laptop.get_by_role("group", name="Bar preview", exact=True)
+            expect(remote_preview.get_by_role("button", name="C4, eighth, tied", exact=True)).to_be_visible(timeout=35000)
+            expect(laptop.locator('.sc-tone[aria-label="C4 at 1000 milliseconds"]')).to_have_count(1)
             assert not errors, errors
             return
         phone.goto(url+"#/library")

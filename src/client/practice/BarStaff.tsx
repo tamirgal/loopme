@@ -8,6 +8,8 @@ import { guitarPositionsByAttack, tabStringLines } from './guitarPositions';
 import { isPitched, noteLabel, staffPitch } from '../../shared/score';
 import { barFraction, rhythmNames, type BarSpan, quantizeBar } from '../../shared/scoreBars';
 
+type StaffSelection = { ids: string[]; choose: (id: string, extend: boolean) => void };
+
 const staffLines = [33, 42, 51, 60, 69];
 const musicNote: Record<number, string> = { 1: '\uE1D2', 2: '\uE1D3', 4: '\uE1D5', 8: '\uE1D7', 16: '\uE1D9', 32: '\uE1DB' };
 const musicRest: Record<number, string> = { 1: '\uE4E3', 2: '\uE4E4', 4: '\uE4E5', 8: '\uE4E6', 16: '\uE4E7', 32: '\uE4E8' };
@@ -34,9 +36,10 @@ function RestGlyph({ value, x }: { value: number; x: number }) {
   </g>;
 }
 
-export function BarStaff({ span, rhythm, cues, keySignature, position, active, seek }: {
+export function BarStaff({ span, rhythm, cues, keySignature, position, active, seek, selection }: {
   span: BarSpan; rhythm: ReturnType<typeof quantizeBar>; cues: ScoreNote[]; keySignature?: string;
   position: number; active: { id: string }[]; seek: (at: number) => void;
+  selection?: StaffSelection;
 }) {
   const fifths = findKey(keySignature)?.count ?? 0;
   const pitchYs = pitchesIn(rhythm, fifths);
@@ -59,7 +62,7 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
   return <>
     {(!rhythm.warning || labels.length > 0) && <svg className="sc-bar-staff" viewBox={`0 ${top} ${width} ${bottom - top}`}
       style={{ height: (rhythm.warning ? 0 : 108) + cueHeight }}>
-      {!rhythm.warning && <EngravedBar span={span} rhythm={rhythm} keySignature={keySignature} position={position} active={active} seek={seek}
+      {!rhythm.warning && <EngravedBar span={span} rhythm={rhythm} keySignature={keySignature} position={position} active={active} seek={seek} selection={selection}
         left={8} startX={startX} endX={width - 14} header showMeter {...layout} />}
       {labels.length > 0 && <StaffCues layout={labels} bottom={cueBottom} stacked={stacked} seek={seek} />}
     </svg>}
@@ -121,12 +124,13 @@ function spacedSlots(rhythm: Rhythm, start: number, finish: number, fifths: numb
   });
 }
 
-function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, left, startX, endX, header, showMeter, beam, slotPositions, graceBySlot, graceStep, fingerings }: {
+function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, left, startX, endX, header, showMeter, beam, slotPositions, graceBySlot, graceStep, fingerings, selection }: {
   span: BarSpan; rhythm: Rhythm; keySignature?: string; position: number; active: { id: string }[];
   seek: (at: number) => void; tab?: boolean; left: number; startX: number; endX: number;
   header?: boolean; showMeter?: boolean; beam?: boolean;
   slotPositions: number[]; graceBySlot: GraceNote[][]; graceStep: number;
   fingerings?: ReturnType<typeof guitarPositionsByAttack>;
+  selection?: StaffSelection;
 }) {
   const fifths = tab ? 0 : findKey(keySignature)?.count ?? 0;
   const [numerator, denominator] = span.marker.bar.meter.split('/');
@@ -238,15 +242,20 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
       const finger = fingerings?.get(note.id);
       const tabY = finger ? tabStringLines[finger.s] : 107;
       const tailX = until === rhythm.fractions.length - 1 ? endX : x(until);
+      const choose = (extend: boolean) => {
+        selection?.choose(note.id, extend);
+        if (!selection || !extend) seek(Math.max(span.marker.at, note.at));
+      };
       return <g key={note.id + ':' + at} role="button" tabIndex={0}
         className={tab ? 'sc-tab-note' : 'sc-printed-note'} data-lit={lit}
         aria-label={`${noteLabel(note)}, ${name}${tieIn ? ', tied' : ''}`}
-        onClick={() => seek(Math.max(span.marker.at, note.at))}
+        aria-pressed={selection?.ids.includes(note.id)}
+        onClick={e => choose(e.shiftKey)}
         onKeyDown={e => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             e.stopPropagation();
-            seek(Math.max(span.marker.at, note.at));
+            choose(e.shiftKey);
           }
         }}>
         {tab ? <>

@@ -158,6 +158,17 @@ export function barFraction(span: BarSpan) {
   return fractions[limit] - fractions[offset];
 }
 
+export function barGridPoints(span: BarSpan) {
+  const { subdivisions, fractions, offset, limit } = spanGrid(span);
+  const start = fractions[offset], duration = fractions[limit] - start;
+  let slot = 0;
+  return subdivisions.flatMap((count, beat) => Array.from({ length: count }, (_, subdivision) => {
+    const index = slot++;
+    return { index, beat: beat + 1, subdivision, count,
+      at: span.marker.at + (fractions[index] - start) / duration * (span.end - span.marker.at) };
+  })).filter(point => point.index >= offset && point.index < limit);
+}
+
 export function quantizeBar(span: BarSpan, events: TimedNote[]) {
   const { marker, end } = span;
   const { compound, subdivisions: fullSubdivisions, fractions: fullFractions, offset, limit } = spanGrid(span);

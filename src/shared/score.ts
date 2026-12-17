@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { barMarkers, barNoteLength, barSchema, barSpanAt, notationSpans, rhythmNames } from './scoreBars';
+import { barFraction, barGridPoints, barMarkers, barNoteLength, barSchema, barSpanAt, meterBeats, notationSpans, rhythmNames } from './scoreBars';
 import { findKey, keyAccidental } from './keySignature';
 
 export const tuning = [64, 59, 55, 50, 45, 40] as const;
@@ -162,11 +162,13 @@ export function matchesPitch(note: ScoreNote, pitch: InputPitch) {
 }
 
 export type ScoreChange = { id: string; change: Partial<ScoreNote> | null; expected?: ScoreNote | null; togglePitch?: boolean };
+export type BeatArrangement = { barId: string; slot: number; values: number[] };
 export type SelectionCommand = {
   ids: string[];
-  action: 'move' | 'transpose' | 'pitchBreaks' | 'delete' | 'spread' | 'resize' | 'resizeStart' | 'rhythm';
+  action: 'move' | 'transpose' | 'pitchBreaks' | 'delete' | 'spread' | 'resize' | 'resizeStart' | 'rhythm' | 'arrange';
   amount: number;
   snappedRelease?: { id: string; at: number };
+  arrangement?: BeatArrangement;
 };
 
 function transposedPitch(note: InputPitch, amount: number): InputPitch {
@@ -184,6 +186,33 @@ export function selectionChanges(command: SelectionCommand, notes: ScoreNote[], 
   const ids = new Set(command.ids);
   const group = notes.filter(note => ids.has(note.id));
   if (group.length !== ids.size) throw new Error('The selection changed. Select the events again.');
+  if (command.action === 'arrange') {
+    const spec = command.arrangement;
+    const events = timedEvents(notes, end);
+    const span = notationSpans(barMarkers(notes), start, end, events, notes.filter(note => note.cue))
+      .find(bar => bar.marker.id === spec?.barId);
+    const point = span && barGridPoints(span).find(point => point.index === spec?.slot);
+    if (!span || !point || !spec || !group.length || group.length !== spec.values.length || !spec.values.every(value => Object.hasOwn(rhythmNames, value)))
+      throw new Error('Choose a beat and a length for each selected note.');
+    const ordered = [...group].sort(noteOrder);
+    const incoming = ordered.filter(note => note.at < span.marker.at);
+    if (ordered.some(note => !isScoreNote(note) || !isPitched(note) || note.at >= span.end)
+      || new Set(ordered.map(note => note.at)).size !== ordered.length || incoming.length > 1
+      || incoming.some(note => Math.round(point.at) !== span.marker.at || eventEnd(note, notes, end) <= span.marker.at))
+      throw new Error('Select successive notes in one bar. A tied continuation must begin at the barline.');
+    const firstAttack = Math.max(span.marker.at, ordered[0].at);
+    if (events.some(({ note }) => !ids.has(note.id) && note.at >= firstAttack && note.at <= ordered[ordered.length - 1].at))
+      throw new Error('Include the events between the first and last selected notes.');
+    const { beats, compound } = meterBeats(span.marker.bar.meter);
+    const whole = (span.end - span.marker.at) / (barFraction(span) * beats) * (compound ? 8 / 3 : 4);
+    let cursor = point.at;
+    return ordered.flatMap((note, i) => {
+      const at = note.at < span.marker.at ? note.at : Math.round(cursor);
+      const release = Math.round(cursor += whole / spec.values[i]);
+      if (release > span.end || release <= at) throw new Error('The selected lengths must fit inside this bar.');
+      return note.at === at && note.release === release ? [] : [{ id: note.id, expected: note, change: { ...note, at, release } }];
+    });
+  }
   if (command.action === 'rhythm') {
     if (!Object.hasOwn(rhythmNames, command.amount)) throw new Error('Choose a note value.');
     const spans = notationSpans(barMarkers(notes), start, end, timedEvents(notes, end), notes.filter(note => note.cue));

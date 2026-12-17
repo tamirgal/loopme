@@ -15,6 +15,10 @@
 .sc-pitch-row[data-root] span {box-shadow:inset 3px 0 #777c4d}
 .sc-grid .sc-pitch-sheet > .sc-roll {position:absolute;inset:0 0 0 var(--sc-gutter);height:auto;margin:0;background:none;border:0}
 .sc-grid-tick {position:absolute;inset-block:0;border-left:1px solid #d2cebf;pointer-events:none}
+.sc-grid-tick.sc-grid-beat {border-left-color:#8e846f}
+.sc-beat-ruler {position:relative;margin-inline-start:var(--sc-gutter);height:18px;overflow:hidden;cursor:crosshair}
+.sc-beat-ruler small {position:absolute;padding-inline:2px;color:#54482f;font:600 11px system-ui}
+.sc-grid-tick.sc-grid-subdivision {border-left-style:dotted;opacity:.65}
 .pr .sc-grid :is(.sc-roll,.sc-rest-track) .sc-tone {container-type:inline-size;height:var(--sc-row);padding:0;position:absolute;box-sizing:border-box;min-height:0;color:#282c21;background:transparent;border:0;z-index:1}
 .sc-grid .sc-tone::after {top:16%;height:68%;border-radius:3px;background:#b3baa4}
 .sc-grid .sc-tone::before {top:16%;height:68%;width:2px;border-radius:0;background:#424a36;z-index:1}

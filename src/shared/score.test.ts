@@ -110,6 +110,21 @@ it('assigns the same written value to notes and breaks using each starting bar',
     .toThrow('inside the loop');
 });
 
+it('assigns a tied eighth plus four 32nds while preserving the incoming attack', () => {
+  const notes = [750, 1118, 1210, 1305, 1400].map((at, i) => ({ id: `note-${i}`, at, midi: 69 - i, release: null }));
+  const events: ScoreNote[] = [...notes,
+    { id: 'downbeat', at: 1000, midi: null, release: null, bar: { meter: '4/4', tuplets: [8, 0, 0, 0] } },
+    { id: 'end', at: 3000, midi: null, release: null, bar: { meter: '4/4', tuplets: [] } },
+  ];
+  const command = { action: 'arrange' as const, ids: notes.map(note => note.id), amount: 0,
+    arrangement: { barId: 'downbeat', slot: 0, values: [8, 32, 32, 32, 32] } };
+  expect(selectionChanges(command, events, 500, 3000).map(({ change }) => [change?.at, change?.release])).toEqual([
+    [750, 1250], [1250, 1313], [1313, 1375], [1375, 1438], [1438, 1500],
+  ]);
+  expect(() => selectionChanges({ ...command, arrangement: { ...command.arrangement, slot: 4 } }, events, 500, 3000))
+    .toThrow('continuation must begin at the barline');
+});
+
 it('spaces selected attacks evenly and gives notes, chords, and breaks equal durations without barlines', () => {
   const events = [
     { id: 'first', midi: 60, at: 100, release: null },

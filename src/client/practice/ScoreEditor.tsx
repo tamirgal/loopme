@@ -1038,9 +1038,10 @@ export function ScoreEditor({
           write={history.batch} visit={visitTimingPoint} />
         <BarEditor markers={markers} notes={notes} cues={cues} start={loop.startMs} end={end} position={position} playhead={cursor}
           noteSnapPoints={snapMode === 'note' ? snapPoints : []} selected={selected} selectedMarker={selectedMarker} selectMarker={selectMarker} visit={visitMarker} keySignature={keySignature}
-          seek={move} write={history.batch} />
+          seek={move} write={history.batch} rollSelection={chosenIds} multi={multi} />
         <ScoreTimeline
           markers={markers} visitMarker={visitMarker} selectedMarker={selectedMarker}
+          spans={spans}
           pickupStart={pickupSpan?.marker.at} scoreEnd={scoreEnd}
           snapMarker={snapMarker} moveMarker={retimeMarker} snapMode={snapMode}
           park={() => { excerpt.current = null; audio.stop(); if (playing) transport.pause(); }}

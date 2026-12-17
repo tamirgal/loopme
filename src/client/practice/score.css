@@ -116,6 +116,11 @@
 .score-engraving,.score-diagram {display:block;width:100%;height:88px}
 .score-engraving [role=button] {cursor:pointer}
 .sc-printed-note {fill:currentColor}
+.sc-bar-staff .sc-printed-note[aria-pressed=true] {color:#985600}
+.sc-bar-staff .sc-printed-note[aria-pressed=true] ellipse {stroke-width:2.2}
+.sc-beat-edit {display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin-block-start:10px}
+.sc-beat-edit label {display:grid;gap:4px;font-size:.82rem;font-weight:600}
+.sc-beat-edit :is(select,button) {min-height:44px}
 .score-diagram:not(.sc-playback-fretboard) text {fill:currentColor;font-size:9px}
 .pr-video > :is(.score-reader,.score-view-stack) {position:absolute;bottom:clamp(14px,6%,32px);inset-inline:8px;margin:0;z-index:1}
 .pr-stage[data-compact] > :is(.score-reader,.score-view-stack) {width:min(356px,100%);box-sizing:border-box}

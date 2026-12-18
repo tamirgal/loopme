@@ -117,12 +117,28 @@ it('assigns a tied eighth plus four 32nds while preserving the incoming attack',
     { id: 'end', at: 3000, midi: null, release: null, bar: { meter: '4/4', tuplets: [] } },
   ];
   const command = { action: 'arrange' as const, ids: notes.map(note => note.id), amount: 0,
-    arrangement: { barId: 'downbeat', slot: 0, values: [8, 32, 32, 32, 32] } };
+    arrangement: { barId: 'downbeat', slot: 0, steps: [4, 1, 1, 1, 1] } };
   expect(selectionChanges(command, events, 500, 3000).map(({ change }) => [change?.at, change?.release])).toEqual([
     [750, 1250], [1250, 1313], [1313, 1375], [1375, 1438], [1438, 1500],
   ]);
   expect(() => selectionChanges({ ...command, arrangement: { ...command.arrangement, slot: 4 } }, events, 500, 3000))
     .toThrow('continuation must begin at the barline');
+});
+
+it('fits six attacks into one beat, rounds edges only once, and protects the destination', () => {
+  const notes = [1505, 1596, 1669, 1756, 1834, 1912].map((at, i) =>
+    ({ id: `note-${i}`, at, midi: 69 - i, release: null }));
+  const events: ScoreNote[] = [...notes,
+    { id: 'downbeat', at: 1000, midi: null, release: null, bar: { meter: '4/4', tuplets: [0, 6, 0, 0] } },
+    { id: 'end', at: 3000, midi: null, release: null, bar: { meter: '4/4', tuplets: [] } },
+  ];
+  const command = { action: 'arrange' as const, ids: notes.map(note => note.id), amount: 0,
+    arrangement: { barId: 'downbeat', slot: 5, steps: 'fit' as const } };
+  expect(selectionChanges(command, events, 1000, 3000).map(({ change }) => [change?.at, change?.release])).toEqual([
+    [1500, 1583], [1583, 1667], [1667, 1750], [1750, 1833], [1833, 1917], [1917, 2000],
+  ]);
+  const conflict = { id: 'unselected', at: 1990, midi: 71, release: null };
+  expect(() => selectionChanges(command, [...events, conflict], 1000, 3000)).toThrow('inside the destination');
 });
 
 it('spaces selected attacks evenly and gives notes, chords, and breaks equal durations without barlines', () => {

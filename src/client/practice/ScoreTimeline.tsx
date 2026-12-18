@@ -175,9 +175,11 @@ export function ScoreTimeline({
       const points = markers.map(marker => marker.at);
       if (snapMode === 'note') {
         for (const { note: n, end } of timing)
-          if (n.midi !== null && !chosen.has(n.id)) points.push(n.at, end);
+          if (!chosen.has(n.id)) points.push(n.at, end);
       }
-      return closestTimingPoint(points.filter(time => Math.abs(time - at) <= tolerance && eligible(time)), at);
+      const nearby = (time: number) => Math.abs(time - at) <= tolerance && eligible(time);
+      return closestTimingPoint(points.filter(nearby), at)
+        ?? closestTimingPoint(visibleBeatPoints.map(point => Math.round(point.at)).filter(nearby), at);
     }
     function canMove(shift: number) {
       return boundedShift(group, shift, loopStart, loopEnd) === shift &&

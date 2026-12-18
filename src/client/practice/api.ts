@@ -1,3 +1,4 @@
+import { isNewSubdivision } from '../../shared/scoreBars';
 import { matchesPitch, selectionChanges, type ScoreChange, type SelectionCommand, noteSchema, noteOrder, shiftedNoteTiming, latestNoteStart, type ScoreNote } from '../../shared/score';
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
 import { z } from 'zod';
@@ -35,7 +36,7 @@ const itemSchema = z.object({
   startMs: ms, endMs: ms.nullable(), createdAt: date, updatedAt: date,
 }).strict().refine(l => l.endMs === null || l.endMs - l.startMs >= MIN_LOOP_MS);
 const backupSchema = z.object({
-  format: z.literal('LoopMe'), version: z.literal([1,2,3,4,5,6,7,8]), lists:boundedArray(routineSchema, 2000, 'practice lists').optional(), videos: boundedArray(videoSchema, 2_000, 'videos'),
+  format: z.literal('LoopMe'), version: z.literal([1,2,3,4,5,6,7,8,9]), lists:boundedArray(routineSchema, 2000, 'practice lists').optional(), videos: boundedArray(videoSchema, 2_000, 'videos'),
   items: boundedArray(itemSchema, 10_000, 'loops and bookmarks'),
 }).strict().superRefine((b, ctx) => {
   if((b.version===1 && b.lists!==undefined) || (b.version===2 && !b.lists) || new Set(b.lists?.map(l=>l.id)).size!==(b.lists?.length??0))ctx.addIssue({code:'custom',message:'Invalid practice list collection.'});
@@ -54,7 +55,7 @@ interface Schema extends DBSchema {
   items: { key: [string, string]; value: Item; indexes: { byVideo: string } };
 }
 async function connect(name = namespace) {
-  const db = await openDB<Schema>(name, 8, { async upgrade(db, old, _version, tx) {
+  const db = await openDB<Schema>(name, 9, { async upgrade(db, old, _version, tx) {
     if (old < 1) {
       db.createObjectStore('videos', { keyPath: 'videoId' });
       db.createObjectStore('items', { keyPath: ['videoId', 'id'] }).createIndex('byVideo', 'videoId');
@@ -196,7 +197,7 @@ export function libraryBackup(videos:Video[],items:Item[],lists:Routine[]):Backu
   const records = items.map(({ score, ...item }) => {
     if (!score?.length) return item;
     for (const note of score) {
-      const required = note.bar?.tuplets.includes(8) ? 8 : note.grace ? 7 : note.bar ? 6
+      const required = note.bar?.tuplets.some(isNewSubdivision) ? 9 : note.bar?.tuplets.includes(8) ? 8 : note.grace ? 7 : note.bar ? 6
         : note.cue || note.keySignature ? 5 : note.midi === null ? 4 : 3;
       if (required > version) version = required;
     }

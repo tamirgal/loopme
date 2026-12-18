@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fmtPrecise, parseTimeInput } from '../../shared/practice';
 import { activeEvents, isPitched, noteLabel, noteOrder, timedEvents, type BeatArrangement, type ScoreChange, type ScoreNote, type SelectionCommand } from '../../shared/score';
-import { barGridPoints, barSpans, beatSubdivisions, meterBeats, meters, notationSpans, onsetTimes, pickupGrid, quantizeBar, rhythmNames, suggestedPickupSlots, type BarMarker, type BarSetting, type BarSpan } from '../../shared/scoreBars';
+import { barGridPoints, barSpans, beatSubdivisions, meterBeats, meters, notationSpans, onsetTimes, pickupGrid, quantizeBar, suggestedPickupSlots, type BarMarker, type BarSetting, type BarSpan } from '../../shared/scoreBars';
 import { ScoreIconButton } from './ScoreIconButton';
 import { BarStaff } from './BarStaff';
 import { closestTimingPoint } from './scoreTimingPreferences';
@@ -193,10 +193,23 @@ function BarPreview({ span, notes, timed, cues, loopEnd, position, keySignature,
   return <>
     <BarStaff span={span} rhythm={rhythm} cues={cues} position={position} selection={{ ids, choose }}
       active={activeEvents(notes, position, loopEnd)} keySignature={keySignature} seek={seek} />
-    {canEdit && <BeatEdit
-      key={JSON.stringify([span.marker.bar, selected.map(note => note.id)])}
-      span={span} notes={selected} rhythm={rhythm} apply={command => arrange(ids, command)} />}
+    {canEdit && <details>
+      <summary>Beat and length</summary>
+      <BeatEdit key={JSON.stringify([span.marker.bar, selected.map(note => [note.id, note.at, note.release]),
+        rhythm.parts.filter(part => part.note && ids.includes(part.note.id)).map(part => [part.at, part.until])])}
+        span={span} notes={selected} rhythm={rhythm} apply={command => arrange(ids, command)} />
+    </details>}
   </>;
+}
+
+function beatLength(from: { beat: number; subdivision: number; count: number },
+  to: { beat: number; subdivision: number; count: number }) {
+  const denominator = from.count * to.count;
+  const numerator = (to.beat - from.beat) * denominator + to.subdivision * from.count - from.subdivision * to.count;
+  let a = numerator, b = denominator;
+  while (b) [a, b] = [b, a % b];
+  return denominator === a ? (numerator / a) + (numerator === a ? ' beat' : ' beats')
+    : (numerator / a) + '/' + (denominator / a) + ' beat';
 }
 
 function BeatEdit({ span, notes, rhythm, apply }: {
@@ -205,34 +218,51 @@ function BeatEdit({ span, notes, rhythm, apply }: {
 }) {
   const points = barGridPoints(span);
   const continuation = notes[0].at < span.marker.at;
-  const first = Math.max(span.marker.at, notes[0].at);
-  const nearest = points.reduce((best, point) => Math.abs(point.at - first) < Math.abs(best.at - first) ? point : best, points[0]);
-  const [slot, setSlot] = useState(nearest.index);
-  const [values, setValues] = useState(() => notes.map(note => rhythm.parts.find(part => part.note?.id === note.id)?.denominator ?? 8));
+  const [slot, setSlot] = useState(() => {
+    const first = rhythm.parts.find(part => part.note?.id === notes[0].id)?.at ?? 0;
+    return points[first].index;
+  });
+  const [lengths, setLengths] = useState(() => notes.map(note =>
+    rhythm.parts.filter(part => part.note?.id === note.id).reduce((length, part) => length + part.until - part.at, 0)));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  async function assign() {
+  const start = continuation ? points[0] : points.find(point => point.index === slot)!;
+  const last = points.at(-1)!;
+  const edges = [...points, { ...last, subdivision: last.subdivision + 1 }];
+  const beat = points.filter(point => point.beat === start.beat);
+  const canFit = beat.length === start.count && notes.length === start.count;
+  let cursor = points.indexOf(start);
+  const fits = cursor + lengths.reduce((sum, length) => sum + length, 0) <= points.length;
+  async function assign(fit = false) {
     setPending(true);
     setError('');
-    try { await apply({ barId: span.marker.id, slot: continuation ? points[0].index : slot, values }); }
+    try { await apply({ barId: span.marker.id, slot: start.index, steps: fit ? 'fit' : lengths }); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not change the beat assignment.'); }
     finally { setPending(false); }
   }
-  return <details>
-    <summary>Beat and length</summary>
+  return <>
     <form className="sc-beat-edit" onSubmit={e => { e.preventDefault(); void assign(); }}>
-      <label>Start<select value={continuation ? points[0].index : slot} disabled={pending || continuation}
+      <label>Start<select value={start.index} disabled={pending || continuation}
         onChange={e => setSlot(Number(e.target.value))}>
         {points.map(point => <option key={point.index} value={point.index}>Beat {point.beat}
           {point.subdivision > 0 ? ` + ${point.subdivision}/${point.count}` : ''}</option>)}
       </select></label>
-      {notes.map((note, i) => <label key={note.id}>{noteLabel(note)}{note.at < span.marker.at ? ' continuation' : ''}
-        <select aria-label={`Length of ${noteLabel(note)} ${i + 1}`} value={values[i]} disabled={pending}
-          onChange={e => setValues(values.map((value, index) => index === i ? Number(e.target.value) : value))}>
-          {Object.entries(rhythmNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-        </select></label>)}
-      <button type="submit" disabled={pending}>Apply timing</button>
+      {canFit && <button type="button" disabled={pending} title={`Space selected notes evenly across beat ${start.beat}`}
+        onClick={() => void assign(true)}>Fit to beat</button>}
+      {notes.map((note, i) => {
+        const from = cursor;
+        cursor += lengths[i];
+        const room = Math.max(0, points.length - from);
+        return <label key={note.id}>{noteLabel(note)}{note.at < span.marker.at ? ' continuation' : ''}
+          <select aria-label={`Length of ${noteLabel(note)} ${i + 1}`} value={lengths[i]} disabled={pending || room === 0}
+            onChange={e => setLengths(lengths.map((value, index) => index === i ? Number(e.target.value) : value))}>
+            {lengths[i] > room && <option value={lengths[i]}>Past bar end</option>}
+            {Array.from({ length: room }, (_, j) =>
+              <option key={j} value={j + 1}>{beatLength(edges[from], edges[from + j + 1])}</option>)}
+          </select></label>;
+      })}
+      <button type="submit" disabled={pending || !fits}>Apply timing</button>
     </form>
     {error && <p role="alert">{error}</p>}
-  </details>;
+  </>;
 }

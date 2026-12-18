@@ -50,6 +50,20 @@ it('engraves a tied eighth and four 32nds on one straight beat without retiming 
   ]);
 });
 
+it('engraves three successive sextuplets while keeping uneven recorded attacks', () => {
+  const markers = [marker(1000, { meter: '4/4', tuplets: [0, 6, 6, 6] }), marker(3400)];
+  const notes = Array.from({ length: 18 }, (_, i) => ({
+    id: String(i), midi: 60 + i, at: 1600 + 100 * i + (i % 2 ? 11 : -8), release: null,
+  }));
+  const [span] = barSpans(markers, 1000, 3400);
+  const rhythm = quantizeBar(span, timedEvents(notes, 3400));
+  expect(rhythm.tuplets).toEqual([null, 6, 6, 6]);
+  const hits = rhythm.parts.filter(part => part.note);
+  expect(hits.map(part => [part.at, part.until, part.denominator, part.tieOut])).toEqual(
+    notes.map((_, i) => [i + 4, i + 5, 16, false]));
+  expect(hits.map(part => part.note?.at)).toEqual(notes.map(note => note.at));
+});
+
 it('refuses an overfull grid instead of merging different attacks', () => {
   const [span] = barSpans([marker(1000, { meter: '2/4', tuplets: [] }), marker(2000)], 0, 2000);
   const notes = Array.from({ length: 9 }, (_, i) => ({ id: String(i), midi: 60, at: 1000 + i * 20, release: null }));

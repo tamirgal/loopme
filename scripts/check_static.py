@@ -1257,6 +1257,76 @@ def check_pickup_and_ending(browser, base):
                     expect(score.get_by_role("group", name="Grace notes C4, D4", exact=True)).to_have_count(2)
 
 
+def check_sextuplet(browser, base):
+    stamp = "2026-01-01T00:00:00Z"
+    video_id = "aaaaaaaaaaa"
+    video = dict(videoId=video_id, title="Sextuplet study", channel="Practice", durationMs=0,
+                 lastPositionMs=0, speed=1, range=dict(startMs=None, endMs=None, enabled=False),
+                 lastLoopId=None, createdAt=stamp, updatedAt=stamp, lastOpenedAt=stamp)
+    timings = (1505, 1596, 1669, 1756, 1834, 1912)
+    score = [dict(id=str(UUID(int=i, version=4)), at=at, midi=None, release=None,
+                  bar=dict(meter="4/4", tuplets=[])) for i, at in enumerate((1000, 3000), 1)]
+    score += [dict(id=str(UUID(int=i, version=4)), at=at, midi=midi, release=2000 if i == 8 else None)
+              for i, (at, midi) in enumerate(zip(timings, (60, 62, 64, 65, 67, 69)), 3)]
+    item = dict(videoId=video_id, id="sextuplet", name="Sextuplet study", notes="", startMs=1000,
+                endMs=3000, createdAt=stamp, updatedAt=stamp, score=score)
+    for width in (320, 1728):
+        with browser.new_context(viewport={"width": width, "height": 900}) as context:
+            page = context.new_page()
+            page.goto(base + "#/")
+            enable_youtube(page)
+            page.locator('input[type=file]').set_input_files(dict(name="sextuplet.json", mimeType="application/json",
+                buffer=json.dumps(dict(format="LoopMe", version=6, videos=[video], items=[item])).encode()))
+            expect(page.get_by_text("Restored 1 videos and 1 items.")).to_be_visible()
+            page.goto(base + "#/video/" + video_id + "?sim=1")
+            page.get_by_test_id("loop-row").locator(".pr-loop-row").click()
+            if width == 320:
+                page.get_by_role("button", name="Show score", exact=True).click()
+            page.get_by_role("button", name="Edit score", exact=True).click()
+            editor = page.get_by_role("region", name="Free-time score")
+            bars = editor.get_by_role("region", name="Bars")
+            bars.get_by_role("button", name=re.compile(r"^Select barline 1 at")).click()
+            attacks = editor.locator(".sc-tone:not([data-rest])")
+            expect(attacks).to_have_count(6)
+            read_attacks = "notes => notes.map(note => note.getAttribute('aria-label'))"
+            original = attacks.evaluate_all(read_attacks)
+            bars.get_by_label("Beat 2 subdivision").select_option(label="Sextuplet")
+            preview = bars.locator(".sc-bar-staff")
+            expect(preview.get_by_role("group", name="Sextuplet 6 in the time of 4")).to_have_text("6")
+            sixteenths = preview.get_by_role("button", name=re.compile(r"sixteenth$"))
+            expect(sixteenths).to_have_count(6)
+            expect(preview.locator('path[stroke-width="3.6"]')).to_have_count(1)
+            assert attacks.evaluate_all(read_attacks) == original
+            for note in sixteenths.all():
+                note.press("Shift+Enter")
+            bars.get_by_text("Beat and length", exact=True).click()
+            expect(bars.get_by_label("Length of C4 1", exact=True).locator("option:checked")).to_have_text("1/6 beat")
+            fit = bars.get_by_role("button", name="Fit to beat", exact=True)
+            expect(fit).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            fit.click()
+            expect(attacks.first).to_have_attribute("aria-label", "C4 at 1500 milliseconds")
+            expect(attacks.last).to_have_attribute("aria-label", "A4 at 1917 milliseconds")
+            editor.get_by_role("button", name="Undo", exact=True).click()
+            expect(attacks.first).to_have_attribute("aria-label", "C4 at 1505 milliseconds")
+            assert attacks.evaluate_all(read_attacks) == original
+            if width == 1728:
+                page.get_by_role("button", name="Done editing", exact=True).click()
+                page.evaluate("""Object.defineProperty(navigator, 'share', { configurable: true,
+                    value: async ({url}) => { window.sextupletLink = url } })""")
+                page.get_by_role("button", name="Share video", exact=True).click()
+                page.get_by_role("dialog").get_by_role("button", name="Share…").click()
+                page.wait_for_function("!!window.sextupletLink")
+                link = page.evaluate("window.sextupletLink")
+                with browser.new_context(viewport={"width": 390, "height": 844}) as recipient:
+                    guest = recipient.new_page()
+                    guest.goto(base + "#" + urlsplit(link).fragment)
+                    enable_youtube(guest)
+                    guest.get_by_role("button", name="Show score", exact=True).click()
+                    playback = guest.get_by_role("region", name="Playback score")
+                    expect(playback.get_by_role("group", name="Sextuplet 6 in the time of 4")).to_be_visible()
+
+
 def check_thirty_seconds(browser, base):
     stamp = "2026-01-01T00:00:00Z"
     video_id = "aaaaaaaaaaa"
@@ -2015,6 +2085,7 @@ if __name__ == "__main__":
                 check_score_resize(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_free_time_score(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_pickup_and_ending(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
+                check_sextuplet(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_thirty_seconds(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_guitar_playback_layout(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_shelf_filters(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")

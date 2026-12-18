@@ -175,9 +175,10 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
     const counts = new Map<number, number>();
     notation.forEach(part => counts.set(part.at, (counts.get(part.at) ?? 0) + 1));
     let beat = 0;
-    for (const count of rhythm.subdivisions) {
+    for (const [index, count] of rhythm.subdivisions.entries()) {
+      const beamTuplet = (rhythm.tuplets[index] ?? 0) >= 6;
       for (const part of notation.filter(part => part.at >= beat && part.at < beat + count)) {
-        if (!part.pitch || part.denominator < (beam ? 8 : 32) || counts.get(part.at) !== 1) { flush(); continue; }
+        if (!part.pitch || part.denominator < (beam || beamTuplet ? 8 : 32) || counts.get(part.at) !== 1) { flush(); continue; }
         const previous = run.at(-1);
         if (previous && (previous.until !== part.at || previous.denominator !== part.denominator)) flush();
         run.push(part);
@@ -213,7 +214,7 @@ function EngravedBar({ span, rhythm, keySignature, position, active, seek, tab, 
       const left = x(from) - 5, right = x(slot) - 9;
       const y = tab ? 26 : Math.min(16, ...pitchYs.map(pitchY => pitchY - 32));
       const mid = (left + right) / 2;
-      return <g key={from} aria-label={tuplet === 3 ? 'Triplet 3 in the time of 2' : 'Quintuplet 5 in the time of 4'}>
+      return <g key={from} role="group" aria-label={tuplet === 3 ? 'Triplet 3 in the time of 2' : `${tuplet === 5 ? 'Quintuplet' : tuplet === 6 ? 'Sextuplet' : 'Septuplet'} ${tuplet} in the time of 4`}>
         <path d={`M${left} ${y + 5}v-4H${mid - 6} M${mid + 6} ${y + 1}H${right}v4`} fill="none" stroke="currentColor" />
         <text x={mid} y={y + 5} fontSize="11" textAnchor="middle">{tuplet}</text>
       </g>;

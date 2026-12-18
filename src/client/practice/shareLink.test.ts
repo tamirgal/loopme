@@ -21,6 +21,13 @@ it('round-trips compact records, Unicode, arbitrary imported IDs and date format
         { id: crypto.randomUUID(), at: 400, release: 500, midi: null }] },
       { ...base, id: 'cue/01', videoId: 'bbbbbbbbbbb' }] });
   expect(unpackLibrary(packLibrary(backup))).toEqual(backup);
+  const withSextuplet = { ...backup, items: backup.items.map(item => ({
+    ...item, score: item.score?.map(note => note.bar?.meter === '4/4'
+      ? { ...note, bar: { ...note.bar, tuplets: [8, 6, 5, 7] } }
+      : note),
+  })) };
+  const sextupletLink = validateBackup(withSextuplet);
+  expect(unpackLibrary(packLibrary(sextupletLink))).toEqual(sextupletLink);
   const dated = { ...backup, videos: backup.videos.map(video => ({ ...video, youtubeDate: '2020-02-29' })) };
   expect(unpackLibrary(packLibrary(dated))).toEqual(backup);
   const starred = { ...backup, items: backup.items.map(item => ({ ...item, starred: true })) };

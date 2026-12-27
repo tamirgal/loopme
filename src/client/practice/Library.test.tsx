@@ -43,6 +43,21 @@ const mount = async () => {
 const rowsText = () => screen.getAllByTestId('lib-row').map((r) => r.querySelector('.pr-lrow-name')!.textContent!.replace(/\s+/g, ' ').trim());
 const search = (v: string) => fireEvent.change(screen.getByTestId('lib-search'), { target: { value: v } });
 
+it('refreshes score availability after a library edit and updates the active filter', async () => {
+  await mount();
+  const filter = screen.getByRole('button', { name: 'Has score' });
+  fireEvent.click(filter);
+  expect(screen.queryAllByTestId('lib-row')).toHaveLength(0);
+  vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map(entry =>
+    entry.loopId === 'a1' ? { ...entry, hasScore: true } : entry));
+  act(() => window.dispatchEvent(new Event('loopme-library-write')));
+  await waitFor(() => expect(screen.getAllByTestId('lib-row')).toHaveLength(1));
+  expect(screen.getByTestId('lib-row').querySelector('.pr-lrow-score')?.textContent).toBe('Score');
+  vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB);
+  act(() => window.dispatchEvent(new Event('loopme-library-write')));
+  await waitFor(() => expect(screen.queryAllByTestId('lib-row')).toHaveLength(0));
+});
+
 it('sorts filtered passages by date added and auditions them in displayed order', async () => {
   vi.spyOn(practiceApi, 'library').mockResolvedValue(LIB.map((entry, i) => ({ ...entry, addedAtMs: i })));
   await mount();

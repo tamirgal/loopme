@@ -1,3 +1,4 @@
+import { ScoreIcon } from './ScoreDisplay';
 import { CreditLink } from './CreditLink';
 import { useYouTubeHost } from './youtubeHost';
 import { ListDestination } from './ListDestination';
@@ -46,7 +47,7 @@ const passthrough = (): Record<string, string> => {
  */
 export function libraryLinkFor(loc: Partial<LibraryLocation>, keepFilters = false): string {
   const saved = keepFilters ? readSaved() : null;
-  return libraryUrl({ ...(saved ? { q: saved.q, tags: saved.tags, kinds: saved.kinds } : {}), ...loc }, passthrough());
+  return libraryUrl({ ...(saved ? { q: saved.q, tags: saved.tags, kinds: saved.kinds, hasScore: saved.hasScore } : {}), ...loc }, passthrough());
 }
 
 export function libraryStats(entries: LibraryEntry[]) {
@@ -67,6 +68,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   const [q, setQ] = useState(init.q);
   const [tags, setTags] = useState(init.tags);
   const [kinds, setKinds] = useState(init.kinds);
+  const [hasScore, setHasScore] = useState(!!init.hasScore);
   const [sel, setSel] = useState<{ videoId: string; loopId: string; startMs: number; nonce: number; play: boolean } | null>(null);
   const [missing, setMissing] = useState('');
   const nonce = useRef(0);
@@ -90,13 +92,13 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   /** Where the results box starts in the DOCUMENT. The page offset is saved relative to this, because what sits above the list
    *  (the embedded player: loading → loaded) changes height after a reload, while the list itself is what the user was looking at. */
   const docTop = () => (scroller.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
-  const filtersRef = useRef({ q, tags, kinds, sort });
-  filtersRef.current = { q, tags, kinds, sort };
+  const filtersRef = useRef({ q, tags, kinds, sort, hasScore });
+  filtersRef.current = { q, tags, kinds, sort, hasScore };
   const persist = useCallback(() => { if (settled.current) writeSaved({ ...filtersRef.current, listTop: offsets.current.list, winTop: offsets.current.win }); }, []);
   /** Re-apply the saved offsets (only if they belong to THIS query/tags/kind). Retries while the layout settles; any user input ends it. */
   const restoreScroll = () => {
     const saved = readSaved();
-    const same = saved && saved.q === init.q && saved.kinds.join() === init.kinds.join() && saved.tags.join('|') === init.tags.join('|');
+    const same = saved && saved.q === init.q && saved.kinds.join() === init.kinds.join() && saved.tags.join('|') === init.tags.join('|') && !!saved.hasScore === !!init.hasScore;
     if (!same) { settled.current = true; offsets.current.win = window.scrollY - docTop(); persist(); return; }
     let timer = 0, tries = 0, stable = 0, lastTop = -1;
     const finish = () => { window.clearTimeout(timer); for (const ev of INPUTS) window.removeEventListener(ev, finish, true); stopRestore.current = () => {}; settled.current = true; persist(); };
@@ -127,11 +129,17 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     const late = window.setTimeout(() => void load(true), 1200);
     const vis = () => { if (document.visibilityState === 'visible') void load(true); };
     document.addEventListener('visibilitychange', vis);
-    window.addEventListener('loopme-drive-applied',vis);
-    return () => { window.clearTimeout(late); window.removeEventListener('loopme-drive-applied',vis); document.removeEventListener('visibilitychange', vis); };
+    window.addEventListener('loopme-drive-applied', vis);
+    window.addEventListener('loopme-library-write', vis);
+    return () => {
+      window.clearTimeout(late);
+      window.removeEventListener('loopme-drive-applied', vis);
+      window.removeEventListener('loopme-library-write', vis);
+      document.removeEventListener('visibilitychange', vis);
+    };
   }, [load]);
 
-  const filters: LibraryQuery = useMemo(() => ({ q, tags, kinds }), [q, tags, kinds]);
+  const filters: LibraryQuery = useMemo(() => ({ q, tags, kinds, hasScore }), [q, tags, kinds, hasScore]);
   const results = useMemo(() => {
     const matches = searchLibrary(entries ?? [], filters);
     if (sort === 'playlist') return matches;
@@ -164,8 +172,8 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
 
   // ---- keep the URL (reloadable) and the saved view (return from the player) in step
   useEffect(() => {
-    window.history.replaceState(history.state, '', libraryUrl({ q, tags, kinds, videoId: sel?.videoId ?? null, loopId: sel?.loopId ?? null }, passthrough()));
-  }, [q, tags, kinds, sel?.videoId, sel?.loopId]);
+    window.history.replaceState(history.state, '', libraryUrl({ q, tags, kinds, hasScore, videoId: sel?.videoId ?? null, loopId: sel?.loopId ?? null }, passthrough()));
+  }, [q, tags, kinds, hasScore, sel?.videoId, sel?.loopId]);
   // Scroll offsets live in a ref fed ONLY by scroll events, so nothing ever reads a DOM node that React has already detached
   // (that is what zeroed them on unmount), and nothing is written until the restore below has finished (that is what zeroed
   // them on mount, before the async entries arrived and made the list tall enough to scroll).
@@ -183,7 +191,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
     if (!settled.current) return;
     offsets.current.list = scroller.current?.scrollTop ?? 0; offsets.current.win = window.scrollY - docTop();
     persist();
-  }, [q, tags, kinds, sort, persist]);
+  }, [q, tags, kinds, hasScore, sort, persist]);
 
   // ---- "/" focuses the search — but never while typing somewhere (so a slash in a note or the search itself stays text)
   useEffect(() => {
@@ -211,13 +219,13 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
   }, [selKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function toggleKind(value: PassageKind | 'all') {
-    if (value === 'all') setKinds([]);
+    if (value === 'all') { setKinds([]); setHasScore(false); }
     else setKinds(selected => selected.includes(value)
       ? selected.filter(kind => kind !== value)
       : normalizeKinds([...selected, value]));
   }
   const toggleTag = (t: string) => setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
-  const clear = () => { setQ(''); setTags([]); setKinds([]); search.current?.focus(); };
+  const clear = () => { setQ(''); setTags([]); setKinds([]); setHasScore(false); search.current?.focus(); };
 
 
   const onListKey = (e: React.KeyboardEvent) => {
@@ -256,10 +264,11 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
             </div>
             <div className="pr-library-kinds" role="group" aria-label="Show saved passages">
               {([['all', 'All'], ['loop', 'Loops'], ['point', 'Bookmarks'], ['starred', 'Starred']] as const).map(([value, label]) =>
-                <button key={value} type="button" aria-pressed={value === 'all' ? !kinds.length : kinds.includes(value)}
+                <button key={value} type="button" aria-pressed={value === 'all' ? !kinds.length && !hasScore : kinds.includes(value)}
                   onClick={() => toggleKind(value)}>
                   {value === 'starred' && <span aria-hidden="true">★ </span>}{label}
                 </button>)}
+              <button type="button" aria-pressed={hasScore} onClick={() => setHasScore(value => !value)}>Has score</button>
             </div>
           </form>
           {allTags.length > 0 && (
@@ -299,7 +308,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
         <div className="pr-lib-results" ref={scroller} data-testid="lib-scroller">
           {entries !== null && total === 0 && !error && <p className="pr-fine" data-testid="lib-empty">No loops or bookmarks saved yet. Save one in a video’s player (<kbd>M</kbd>) and it shows up here.</p>}
           {entries !== null && total > 0 && results.length === 0 && (
-            <p className="pr-fine" data-testid="lib-nomatch">{kinds.length === 1 && kinds[0] === 'starred' && !q.trim() && !tags.length ? 'Star a loop or bookmark to see it here.' : `Nothing matches${q.trim() ? ` “${q.trim()}”` : ''}.`} <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
+            <p className="pr-fine" data-testid="lib-nomatch">{kinds.length === 1 && kinds[0] === 'starred' && !hasScore && !q.trim() && !tags.length ? 'Star a loop or bookmark to see it here.' : `Nothing matches${q.trim() ? ` “${q.trim()}”` : ''}.`} <button type="button" className="pr-linkbtn" onClick={clear}>Clear filters</button></p>
           )}
           <ol className="pr-lib-list" ref={listRef} aria-label={`Results, ${results.length}`} onKeyDown={onListKey} data-testid="lib-list">
             {results.map((e) => {
@@ -314,6 +323,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                     <span className="pr-lrow-vid">{e.videoTitle}</span>
                     <span className="pr-lrow-time" data-kind={e.kind}>
                       <span className="pr-time">{fmtTime(e.startMs, true)}</span>{e.endMs !== null && <>–<span className="pr-time">{fmtTime(e.endMs, true)}</span> · {secs(e.endMs - e.startMs)}s</>}{e.endMs === null && ' · bookmark'}
+                      {e.hasScore && <span className="pr-lrow-score"><ScoreIcon />Score</span>}
                     </span>
                     {note && <span className="pr-lrow-note">{note}</span>}
                   </button>

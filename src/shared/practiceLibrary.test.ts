@@ -196,3 +196,14 @@ describe('video-level tags', () => {
     expect(unionTags(['b'], ['A', 'b'])).toEqual(['a', 'b']);
   });
 });
+
+it('filters scored loops independently of category, search, and tag filters', () => {
+  const entries = LIB.map(entry => entry.loopId === 'a1' ? { ...entry, hasScore: true, starred: true } : entry);
+  expect(searchLibrary(entries, { ...EMPTY_QUERY, hasScore: true }).map(entry => entry.loopId)).toEqual(['a1']);
+  expect(searchLibrary(entries, { ...EMPTY_QUERY, hasScore: true, kinds: ['starred'], tags: ['slow'], q: 'bend' }))
+    .toHaveLength(1);
+  expect(searchLibrary(entries, { ...EMPTY_QUERY, hasScore: true, kinds: ['point'] })).toEqual([]);
+  expect(searchLibrary(entries, { ...EMPTY_QUERY, hasScore: true, q: 'intro' })).toEqual([]);
+  expect(parseLibraryUrl(libraryUrl({ hasScore: true }).split('?')[1]).hasScore).toBe(true);
+  expect(parseLibraryUrl('').hasScore).toBeUndefined();
+});

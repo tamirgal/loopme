@@ -1152,3 +1152,8 @@ dialog.pr-new-video { width: min(28rem, 90vw); box-sizing: border-box; padding: 
 .pr-card .pr-channel-link { position: relative; }
 .pr-card:focus-within .pr-resume-link, .pr-resume-link:hover { text-decoration: underline; }
 .pr-lrow > .pr-lrow-who { display: block; padding: 0 12px 6px; }
+.pr-lrow-score { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 9px; color: var(--ink2); white-space: nowrap; font-size: 12px; vertical-align: middle; }
+.pr-lrow-score svg { width: 16px; height: 16px; color: var(--time); }
+.pr-library-score-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; color: var(--ink2); padding: 3px 4px; font-size: 13px; overflow-wrap: anywhere; }
+.pr-library-score-source strong { color: var(--ink); }
+.pr-library-score-source span { font-variant-numeric: tabular-nums; }

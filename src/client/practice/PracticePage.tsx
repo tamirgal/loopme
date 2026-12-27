@@ -25,7 +25,7 @@ import {
   clampView, fmtTime, fullView, isPoint, currentItemId, saveIntent, rangeComplete, recallOrder, routeKey, watchUrl, thumbnailUrl,
   type PracticeVideo, type PracticeLoop, type ShelfItem, type View,
 } from '../../shared/practice';
-import { artistSuggestions, libraryUrl, sameName, unionTags, type LibraryEntry, type TagCount } from '../../shared/practiceLibrary';
+import { artistSuggestions, hasLoopScore, libraryUrl, sameName, unionTags, type LibraryEntry, type TagCount } from '../../shared/practiceLibrary';
 import { practiceApi } from './api';
 import { Library, libraryLinkFor, libraryStats } from './Library';
 import { TagInput } from './TagInput';
@@ -358,9 +358,10 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
   const editingScore = !!scorable && !snapshot && editorVideo === videoId;
   const scoreHistory = useScoreHistory(editorVideo, scorable?.id ?? '',
     changes => s.writeScoreChanges(scorable!.id, changes));
-  const scoredLoops = useMemo(() => ordered.filter(loop => loop.endMs !== null && !!loop.score?.length), [ordered]);
-  const hasScore = scoredLoops.length > 0;
-  const previewLoop = scorable ?? scoredLoops.find(loop => s.posMs >= loop.startMs && s.posMs < loop.endMs!) ?? scoredLoops[0];
+  const scoredLoops = useMemo(() => ordered.filter(hasLoopScore), [ordered]);
+  const selectedLoop = embedded ? ordered.find(loop => loop.id === audition?.loopId && loop.endMs !== null) : scorable;
+  const previewLoop = selectedLoop ?? scoredLoops.find(loop => s.posMs >= loop.startMs && s.posMs < loop.endMs!);
+  const hasScore = selectedLoop ? hasLoopScore(selectedLoop) : scoredLoops.length > 0;
   const hasTab = !!previewLoop?.score?.some(note => isPitched(note) && note.string !== undefined);
   const controls = useScoreDisplay(videoId, previewLoop?.id, hasScore, hasTab);
   const [draft, setDraft] = useState({ loopId: '', ms: 0 });
@@ -440,9 +441,15 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
     : controls.display.views.filter(view => view === 'Fretboard' || view === 'Piano');
   const multipleViews = selectedViews.length > 1;
   const alignNotation = selectedViews.includes('Staff') && selectedViews.includes('Guitar tab');
+  const scoreSource = embedded && previewLoop && hasLoopScore(previewLoop) ? (
+    <div className="pr-library-score-source" data-testid="library-score-source">
+      <strong>Score · {previewLoop.name}</strong>
+      <span>{fmtTime(previewLoop.startMs, true)} – {fmtTime(previewLoop.endMs!, true)}</span>
+    </div>
+  ) : null;
   let reader: React.ReactNode;
   if (videoIdOrNull && controls.display.visible) {
-    if (selectedViews.length) {
+    if (selectedViews.length && (notes.length > 0 || !embedded && !hasScore)) {
       const readers = selectedViews.map(view => (
         <ScoreReader key={(previewLoop?.id ?? videoId) + ':' + view} notes={notes}
           position={editingScore && !playerReady ? draftPosition : s.posMs}
@@ -452,15 +459,16 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
           beside={placement === 'Beside'} seek={editingScore ? seekInEditor : ms => { if (playerReady) s.seek(ms); }} />
       ));
       reader = multipleViews
-        ? <section className="score-view-stack" aria-label="Playback score">{readers}</section>
-        : readers[0];
+        ? <section className="score-view-stack" aria-label="Playback score">{scoreSource}{readers}</section>
+        : scoreSource ? <div className="score-view-stack">{scoreSource}{readers[0]}</div> : readers[0];
     } else {
       reader = <section className="score-reader sc-sheet-reader score-empty" aria-label="Playback score">
         <div aria-hidden="true" className="score-empty-staff" />
-        <span>{!scorable && !snapshot ? 'Save a loop to start a score' : 'No score yet'}</span>
+        <span>{!selectedLoop && hasScore ? 'No score at this position' : selectedLoop || snapshot ? 'No score yet' : 'Save a loop to start a score'}</span>
       </section>;
     }
   }
+  const readerUnderVideo = placement === 'Under' || placement === 'Beside' && (stackScore || embedded);
   return (
     <Root data-practice-tools data-score-mode={editingScore ? 'edit' : undefined} className={`pr pr-player${embedded ? ' embedded' : ''}`} {...themeAttrs} ref={wrap as React.RefObject<HTMLDivElement>} tabIndex={-1}>
       {embedded && videoIdOrNull &&
@@ -512,7 +520,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             )}
             {placement === 'On video' && reader}
           </div>
-          {(placement === 'Under' || placement === 'Beside' && (stackScore || embedded)) && reader}
+          {readerUnderVideo && !(embedded && stackScore) && reader}
           {s.autoplayBlocked && !s.playing && s.player.status === 'ready' && (
             <p className="pr-fine" role="status" data-testid="autoplay-blocked">
               Tap Play inside the YouTube video to start playback.
@@ -564,6 +572,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 disabled={s.player.status !== 'ready' || !s.rates.some(r => r > s.rate)} onClick={() => s.stepSpeed(1)}>+</button>
             </div>
           </div>
+          {readerUnderVideo && embedded && stackScore && reader}
           {editingScore && scorable && instrument && <section className="sc-panel" aria-label="Free-time score"
             onKeyDown={e => { if (e.key !== 'Escape' && !/^[1-9]$/.test(e.key)) e.stopPropagation(); }}>
             <header className="sc-editor-heading">

@@ -5,6 +5,9 @@
  */
 import { fmtTime, isPoint, type PracticeLoop, type PracticeVideo } from './practice';
 
+export const hasLoopScore = (loop?: Pick<PracticeLoop, 'endMs' | 'score'> | null) =>
+  loop?.endMs != null && !!loop.score?.length;
+
 export interface LibraryEntry {
   /** `<videoId>:<loopId>` — unique across videos. */
   key: string;
@@ -14,6 +17,7 @@ export interface LibraryEntry {
   artist: string;
   loopId: string;
   starred?: boolean;
+  hasScore?: boolean;
   addedAtMs?: number;
   name: string;
   notes: string;
@@ -106,6 +110,7 @@ export function entryOf(v: PracticeVideo, l: PracticeLoop): LibraryEntry {
     key: `${v.videoId}:${l.id}`, videoId: v.videoId,
     videoTitle: v.title || v.videoId, channel: v.channel || '', artist: (v.artist ?? '').trim(),
     loopId: l.id, addedAtMs: Date.parse(l.createdAt), starred: !!l.starred, name: l.name, notes: l.notes ?? '',
+    ...(hasLoopScore(l) ? { hasScore: true } : {}),
     tags: unionTags(v.tags, l.tags), videoTags: normalizeTags(v.tags), ownTags: normalizeTags(l.tags),
     startMs: l.startMs, endMs: isPoint(l) ? null : (l.endMs as number), kind: isPoint(l) ? 'point' : 'loop',
   };
@@ -116,9 +121,9 @@ export type PassageKind = typeof passageKinds[number];
 export function normalizeKinds(values: readonly unknown[]): PassageKind[] {
   return passageKinds.filter(value => values.includes(value));
 }
-export interface LibraryQuery { q: string; tags: string[]; kinds: PassageKind[]; }
+export interface LibraryQuery { q: string; tags: string[]; kinds: PassageKind[]; hasScore?: boolean; }
 export const EMPTY_QUERY: LibraryQuery = { q: '', tags: [], kinds: [] };
-export const hasFilters = (f: LibraryQuery) => f.q.trim() !== '' || f.tags.length > 0 || f.kinds.length > 0;
+export const hasFilters = (f: LibraryQuery) => f.q.trim() !== '' || f.tags.length > 0 || f.kinds.length > 0 || !!f.hasScore;
 
 const haystack = (e: LibraryEntry) => [
   e.artist, e.channel, e.videoTitle, e.name, e.notes, e.key,
@@ -136,6 +141,7 @@ export function searchLibrary(entries: LibraryEntry[], f: LibraryQuery): Library
   return entries.filter((e) => {
     if (f.kinds.length && !f.kinds.includes(e.kind) &&
         !(f.kinds.includes('starred') && e.starred)) return false;
+    if (f.hasScore && !e.hasScore) return false;
     if (tags.some((t) => !e.tags.includes(t))) return false;
     if (!terms.length) return true;
     const h = haystack(e);
@@ -215,6 +221,7 @@ export function libraryUrl(loc: Partial<LibraryLocation>, extra: Record<string, 
   if (loc.q?.trim()) p.set('q', loc.q.trim());
   for (const t of normalizeTags(loc.tags ?? [])) p.append('tag', t);
   for (const kind of normalizeKinds(loc.kinds ?? [])) p.append('kind', kind);
+  if (loc.hasScore) p.set('score', '1');
   if (loc.videoId) p.set('v', loc.videoId);
   if (loc.loopId) p.set('i', loc.loopId);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
@@ -226,6 +233,7 @@ export function parseLibraryUrl(search: string): LibraryLocation {
   const p = new URLSearchParams(search);
   return {
     q: p.get('q') ?? '', tags: normalizeTags(p.getAll('tag')), kinds: normalizeKinds(p.getAll('kind')),
+    ...(p.get('score') === '1' ? { hasScore: true } : {}),
     videoId: p.get('v') || null, loopId: p.get('i') || null,
   };
 }

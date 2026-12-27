@@ -440,6 +440,11 @@ def run(browser, url, trial=False, benchmark=False):
             remote_preview = laptop.get_by_role("group", name="Bar preview", exact=True)
             expect(remote_preview.get_by_role("button", name="C4, eighth, tied", exact=True)).to_be_visible(timeout=35000)
             expect(laptop.locator('.sc-tone[aria-label="C4 at 1000 milliseconds"]')).to_have_count(1)
+            for client in (laptop, phone):
+                client.goto(url + "#/library?score=1&sim=1")
+                expect(client.get_by_role("button", name="Has score", exact=True)).to_have_attribute("aria-pressed", "true")
+                expect(client.get_by_test_id("lib-row")).to_have_count(1)
+                expect(client.get_by_test_id("lib-row").locator(".pr-lrow-score")).to_be_visible()
             assert not errors, errors
             return
         phone.goto(url+"#/library")

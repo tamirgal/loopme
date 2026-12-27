@@ -1257,6 +1257,105 @@ def check_pickup_and_ending(browser, base):
                     expect(score.get_by_role("group", name="Grace notes C4, D4", exact=True)).to_have_count(2)
 
 
+def check_library_scores(browser, base):
+    stamp = "2026-01-01T00:00:00Z"
+    video_id = "aaaaaaaaaaa"
+    video = dict(videoId=video_id, title="Long guitar practice video with scored and unscored passages",
+                 channel="Practice", durationMs=16000, lastPositionMs=0, speed=1,
+                 range=dict(startMs=None, endMs=None, enabled=False), lastLoopId=None,
+                 createdAt=stamp, updatedAt=stamp, lastOpenedAt=stamp)
+
+    def scored(i, name, start, end, midi, starred=False):
+        score = [dict(id=str(UUID(int=i, version=4)), at=start, midi=midi, release=end,
+                      string=0, fret=midi-64)]
+        return dict(videoId=video_id, id=f"loop-{i}", name=name, notes="", startMs=start, endMs=end,
+                    createdAt=stamp, updatedAt=stamp, score=score, tags=["practice"], starred=starred)
+
+    items = [scored(1, "Opening phrase with a long name", 1000, 3000, 64, True),
+             scored(2, "Later phrase", 5000, 7000, 67),
+             dict(videoId=video_id, id="bookmark", name="Start bookmark", notes="", startMs=100,
+                  endMs=None, createdAt=stamp, updatedAt=stamp, tags=["practice"]),
+             dict(videoId=video_id, id="unscored", name="Unscored phrase", notes="", startMs=9000,
+                  endMs=11000, createdAt=stamp, updatedAt=stamp, tags=["practice"])]
+    backup = dict(format="LoopMe", version=3, videos=[video], items=items)
+    for width in (320, 1440):
+        with browser.new_context(viewport={"width": width, "height": 900}) as context:
+            page = context.new_page()
+            page.goto(base + "#/")
+            enable_youtube(page)
+            page.locator('input[type=file]').set_input_files(dict(name="library-scores.json", mimeType="application/json",
+                buffer=json.dumps(backup).encode()))
+            expect(page.get_by_text("Restored 1 videos and 4 items.")).to_be_visible()
+            page.goto(base + "#/library?sim=1")
+            rows = page.get_by_test_id("lib-row")
+            expect(rows).to_have_count(4)
+            expect(rows.locator(".pr-lrow-score")).to_have_count(2)
+            query = page.get_by_test_id("lib-search")
+            query.fill("phrase")
+            scored_filter = page.get_by_role("button", name="Has score", exact=True)
+            scored_filter.click()
+            expect(rows).to_have_count(2)
+            page.get_by_role("button", name="Starred", exact=True).click()
+            expect(rows).to_have_count(1)
+            page.reload()
+            expect(scored_filter).to_have_attribute("aria-pressed", "true")
+            expect(rows).to_have_count(1)
+            page.get_by_role("button", name="All", exact=True).click()
+            expect(rows).to_have_count(3)
+            query.fill("")
+            expect(rows).to_have_count(4)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            rows.filter(has_text="Start bookmark").locator("[data-row]").click()
+            player = page.get_by_test_id("lib-player")
+            show = player.get_by_role("button", name="Show score", exact=True)
+            if width == 320:
+                expect(show).to_have_attribute("data-score-available", "true")
+                show.click()
+            page.wait_for_function("!!window.__practiceSim")
+            page.evaluate("window.__practiceSim.adapter.pause()")
+            source = player.get_by_test_id("library-score-source")
+            def seek(at):
+                page.evaluate("at => window.__practiceSim.adapter.seek(at)", at)
+            seek(100)
+            expect(player.get_by_text("No score at this position", exact=True)).to_be_visible()
+            expect(source).to_have_count(0)
+            seek(1500)
+            expect(source).to_contain_text("Opening phrase with a long name")
+            expect(player.get_by_role("region", name="Staff score")).to_be_visible()
+            expect(player.get_by_role("region", name="Guitar tab score")).to_be_visible()
+            if width == 320:
+                assert player.get_by_role("group", name="Playback", exact=True).bounding_box()["y"] < source.bounding_box()["y"]
+            seek(4000)
+            expect(player.get_by_text("No score at this position", exact=True)).to_be_visible()
+            expect(source).to_have_count(0)
+            seek(5500)
+            expect(source).to_contain_text("Later phrase")
+            seek(12000)
+            expect(source).to_have_count(0)
+            expect(player.get_by_text("No score at this position", exact=True)).to_be_visible()
+            rows.filter(has_text="Unscored phrase").locator("[data-row]").click()
+            expect(source).to_have_count(0)
+            expect(player.locator("[data-score-available]")).to_have_count(0)
+            rows.filter(has_text="Opening phrase").locator("[data-row]").click()
+            expect(source).to_contain_text("Opening phrase with a long name")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if width == 1440:
+                page.evaluate("""Object.defineProperty(navigator, 'share', { configurable: true,
+                    value: async ({url}) => { window.libraryScoreLink = url } })""")
+                rows.filter(has_text="Opening phrase").get_by_role("button", name="Select more passages with Opening phrase with a long name").click()
+                page.get_by_role("dialog").get_by_role("button", name="Share…").click()
+                page.wait_for_function("!!window.libraryScoreLink")
+                link = page.evaluate("window.libraryScoreLink")
+                with browser.new_context(viewport={"width": 390, "height": 844}) as recipient:
+                    guest = recipient.new_page()
+                    guest.goto(base + "#" + urlsplit(link).fragment)
+                    enable_youtube(guest)
+                    guest.get_by_role("button", name="Add to my library").click()
+                    guest.goto(base + "#/library?score=1&sim=1")
+                    expect(guest.get_by_test_id("lib-row")).to_have_count(1)
+                    expect(guest.get_by_test_id("lib-row").locator(".pr-lrow-score")).to_be_visible()
+
+
 def check_sextuplet(browser, base):
     stamp = "2026-01-01T00:00:00Z"
     video_id = "aaaaaaaaaaa"
@@ -2085,6 +2184,7 @@ if __name__ == "__main__":
                 check_score_resize(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_free_time_score(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_pickup_and_ending(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
+                check_library_scores(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_sextuplet(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_thirty_seconds(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_guitar_playback_layout(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")

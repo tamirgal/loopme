@@ -268,7 +268,7 @@ export function Library({ navigate, Player }: { navigate: (p: string) => void; P
                   onClick={() => toggleKind(value)}>
                   {value === 'starred' && <span aria-hidden="true">★ </span>}{label}
                 </button>)}
-              <button type="button" aria-pressed={hasScore} onClick={() => setHasScore(value => !value)}>Has score</button>
+              <button type="button" aria-label="Has score" aria-pressed={hasScore} onClick={() => setHasScore(value => !value)}>Score</button>
             </div>
           </form>
           {allTags.length > 0 && (

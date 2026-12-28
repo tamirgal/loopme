@@ -53,7 +53,7 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
   const layout = placeGraceNotes(rhythm, positions, finish - startX);
   const inBar = cues.filter(cue => cue.at >= span.marker.at && cue.at < span.end);
   const xAt = (at: number) => positionInBar(span, rhythm, layout.slotPositions, at);
-  const labels = layoutStaffCues(inBar, xAt, 8, width - 8);
+  const labels = layoutStaffCues(inBar, xAt, 8, width - 8, attackPositions([{ rhythm, ...layout }]));
   const stacked = new Set(labels.map(label => label.kind)).size === 2;
   const cueBottom = staffTop - 4;
   const cueHeight = labels.length ? (stacked ? 54 : 28) : 0;
@@ -72,6 +72,17 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
 
 const staffY = (step: number) => 78 - step * 4.5;
 type Rhythm = ReturnType<typeof quantizeBar>;
+// Snap technique marks to engraved attacks, leaving the playhead and seek times in performance time.
+function attackPositions(layouts: { rhythm: Rhythm; slotPositions: number[] }[]) {
+  const positions = new Map<number, number>();
+  for (const { rhythm, slotPositions } of layouts) {
+    for (const part of rhythm.parts) {
+      if (part.note && !part.tieIn) positions.set(part.note.at, slotPositions[part.at]);
+    }
+  }
+  return positions;
+}
+
 function positionInBar(span: BarSpan, rhythm: Rhythm, positions: number[], at: number) {
   const fraction = Math.min(1, (at - span.marker.at) / (span.end - span.marker.at));
   const { fractions } = rhythm;
@@ -329,7 +340,7 @@ export function PlaybackBarSystem({ spans, events, current, cues, keySignature, 
     return positionInBar(bar.span, bar.rhythm, bar.slotPositions, at);
   };
   const timed = cues.filter(event => event.at >= layouts[0].span.marker.at && event.at < last.span.end);
-  const labels = layoutStaffCues(timed, xAt, 10, width - 8);
+  const labels = layoutStaffCues(timed, xAt, 10, width - 8, attackPositions(layouts));
   // The staff bounds already reserve room for the highest stems, beams and tuplet marks.
   const labelBottom = tab ? 14 : top - 4;
   return <div className="sc-playback-system">

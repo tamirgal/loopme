@@ -462,3 +462,4 @@ sup.sc-chord-quality {position:relative;top:-.38em;vertical-align:baseline}
 .pr[data-theme] .sc-sheet-reader .sc-playback-staff [role=button]:focus-visible {
   outline:2px solid var(--sc-current);outline-offset:2px
 }
+.sc-technique {color:var(--sc-ink)}

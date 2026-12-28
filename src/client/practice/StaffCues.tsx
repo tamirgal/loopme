@@ -1,29 +1,37 @@
 import type { KeyboardEvent } from 'react';
 import type { ScoreNote } from '../../shared/score';
+import { GuitarTechnique, guitarTechnique } from './GuitarTechnique';
 import { ChordLabel } from './ScoreCues';
 import { displayCueText } from './cueText';
 
-export function layoutStaffCues(cues: ScoreNote[], xAt: (at: number) => number, left: number, right: number) {
+export function layoutStaffCues(cues: ScoreNote[], xAt: (at: number) => number, left: number, right: number, attacks?: Map<number, number>) {
   return (['text', 'chord'] as const).flatMap(kind => {
     const lane = cues.filter(event => event.cue?.kind === kind);
     const fontSize = kind === 'chord' ? 22 : 16;
     const characterWidth = fontSize * (kind === 'chord' ? .5 : .52);
-    const last = lane.at(-1);
-    const lastX = last ? xAt(last.at) : right;
-    const lastWidth = (last?.cue?.text.length ?? 0) * characterWidth + 1;
-    const beforeLast = lane.at(-2);
-    const trailingSpace = beforeLast ? (lastX - xAt(beforeLast.at) - 5) * .55 : lastX - left;
+    const points = lane.map(event => {
+      const text = displayCueText(event.cue!.text);
+      const mark = kind === 'text' ? guitarTechnique(text) : null;
+      const x = (mark && attacks?.get(event.at)) ?? xAt(event.at);
+      return { event, text, mark, x };
+    });
+    const last = points.at(-1);
+    const lastX = last?.x ?? right;
+    const lastWidth = (last?.text.length ?? 0) * characterWidth + 1;
+    const beforeLast = points.at(-2);
+    const trailingSpace = beforeLast ? (lastX - beforeLast.x - 5) * .55 : lastX - left;
     const alignLast = right - lastX < lastWidth && trailingSpace > right - lastX;
     const reserve = alignLast ? Math.min(lastWidth, trailingSpace) : 0;
-    return lane.map((event, i) => {
-      const text = displayCueText(event.cue!.text);
-      const x = xAt(event.at);
-      const next = lane[i + 1];
-      const nextX = next ? xAt(next.at) - 5 - (next === last ? reserve : 0) : right;
-      const alignEnd = event === last && alignLast;
+    return points.map(({ event, text, mark, x }, i) => {
+      const previous = points[i - 1];
+      const next = points[i + 1];
+      const nextX = next ? next.x - 5 - (next.mark ? Math.min(32, (next.x - x) / 2) : next === last ? reserve : 0) : right;
+      const alignEnd = event === last?.event && alignLast;
       const capacity = Math.floor((alignEnd ? reserve : nextX - x) / characterWidth);
       const shown = text.length <= capacity ? text : capacity > 1 ? text.slice(0, capacity - 1) + '…' : '';
-      return { event, kind, text, shown, x, alignEnd, fontSize };
+      const room = Math.min(previous ? x - previous.x : 2 * (x - left),
+        next ? next.x - x : 2 * (right - x)) - 3;
+      return { event, kind, text, shown, x, alignEnd, fontSize, mark, room };
     });
   });
 }
@@ -32,7 +40,7 @@ export function StaffCues({ layout, bottom, stacked, seek }: {
   layout: ReturnType<typeof layoutStaffCues>; bottom: number; stacked: boolean; seek: (ms: number) => void;
 }) {
   return <g aria-label="Timed staff annotations">
-    {layout.map(({ event, text, shown, x, kind, alignEnd, fontSize }) => {
+    {layout.map(({ event, text, shown, x, kind, alignEnd, fontSize, mark, room }) => {
       const y = bottom - (stacked && kind === 'text' ? 26 : 0);
       const action = {
         role: 'button', tabIndex: 0, 'aria-label': text, 'data-cue-time': event.at,
@@ -45,6 +53,11 @@ export function StaffCues({ layout, bottom, stacked, seek }: {
           }
         },
       };
+      if (mark && room >= 9) return <g key={event.id} className="sc-staff-cue sc-technique"
+        data-technique={mark.shape} {...action}>
+        <title>{text}</title>
+        <GuitarTechnique mark={mark} x={x} y={y} room={room} />
+      </g>;
       return shown
         ? <text key={event.id} x={x} y={y} textAnchor={alignEnd ? 'end' : 'start'} fontSize={fontSize}
             className={`sc-staff-cue sc-staff-cue-${kind}`} {...action}>

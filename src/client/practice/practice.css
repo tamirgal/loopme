@@ -633,21 +633,25 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-intro a { color: var(--time); font-weight: 650; text-underline-offset: 4px; padding-block: 10px; }
 .pr-transport { gap: 8px; }
 .pr-skim { display: inline-flex; align-items: center; gap: 4px; }
-.pr-rate { display: inline-flex; align-items: flex-start; gap: 6px; margin-inline-start: auto; }
-.pr-rate-values { display: grid; justify-items: center; font-variant-numeric: tabular-nums; }
+.pr-rate { display: inline-flex; align-items: flex-start; gap: 8px; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.pr-rate-values { display: grid; justify-items: start; align-self: flex-start; min-width: 76px; }
 .pr-rate-detail, .pr-rate-percent, .pr-tempo { display: flex; align-items: center; justify-content: center; }
-.pr-rate input { width: 6.5ch; min-height: 44px; box-sizing: content-box; padding: 0; text-align: right; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; border: 0; border-radius: 4px; text-decoration: underline dotted; text-underline-offset: 4px; }
-.pr-rate input:focus-visible, .pr-rate-presets:focus-within { outline: 2px solid var(--on-char-accent); outline-offset: 2px; }
-.pr-rate-percent { color: var(--char-ink); font-size: 14px; font-weight: 650; }
+.pr-rate-detail { background: var(--char2); border-radius: 8px; overflow: visible; }
+.pr-rate input { min-height: 44px; box-sizing: content-box; padding: 0; text-align: center; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; border: 0; border-radius: 4px; }
+.pr-rate input:focus-visible, .pr-rate button:focus-visible { outline: 2px solid var(--char-focus); outline-offset: -2px; }
+.pr-rate-percent { min-width: 6.5ch; color: var(--char-ink); font-size: 14px; font-weight: 650; cursor: text; }
+.pr-rate-percent:hover, .pr-tempo input:hover { background: var(--char); border-radius: 4px; }
 .pr-tempo { white-space: nowrap; color: var(--on-char-accent); font-size: 19px; font-weight: 650; gap: 3px; }
-.pr-tempo input { width: 3.5ch; text-align: left; }
 .pr-tempo-original { color: var(--char-ink2); font-size: 11px; white-space: nowrap; }
-.pr-rate-presets { position: relative; display: grid; place-items: center; width: 44px; min-height: 44px; color: var(--char-ink2); cursor: pointer; }
-.pr-rate-presets select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.pr-rate-presets option { background: var(--char2); color: var(--char-ink); }
-.pr-rate-presets svg { pointer-events: none; }
-.pr-controls .pr-rate button { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--char-ink); font-size: 18px; }
-.pr-rate button:enabled:is(:hover,:active) { background: var(--char2); }
+.pr-controls .pr-rate-detail > button { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--char-ink); font-size: 18px; }
+.pr-controls .pr-rate-detail > button:enabled:is(:hover,:active,[aria-expanded="true"]) { background: var(--char); }
+.pr-controls .pr-rate-detail > .pr-rate-presets { color: var(--char-ink2); }
+.pr .pr-speed-dialog { width: min(13rem, calc(100vw - 16px)); }
+.pr-speed-options { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.pr .pr-speed-dialog .pr-speed-options button { min-height: 44px; width: 100%; padding: 0 10px; border: 0; background: transparent; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pr .pr-speed-dialog .pr-speed-options button[aria-pressed="true"] { background: var(--amber-soft); color: var(--time); font-weight: 650; }
+.pr .pr-speed-dialog .pr-speed-options button:hover { background: var(--field-soft); }
+.pr .pr-speed-dialog .pr-custom-speed { margin-top: 4px; border-top: 1px solid var(--panel-line); justify-content: center; }
 .pr-stage .pr-controls kbd { display: none; }
 .pr-loop-actions { gap: 6px; }
 .pr-timing, .pr-shortcuts { margin-top: 10px; color: var(--char-ink2); }
@@ -659,8 +663,7 @@ html:has(.pr) { background: var(--paper-root); }
 
   .pr-transport .pr-rate { grid-area: 1 / 2; }
   .pr-transport .pr-rate:has(.pr-tempo) { flex-basis: 100%; justify-content: flex-end; }
-  .pr-rate:has(.pr-tempo) { gap: 2px; }
-  .pr-rate:has(.pr-tempo) .pr-rate-percent input { width: 5.5ch; }
+  .pr-rate:has(.pr-tempo) { gap: 4px; }
   .pr-rate:has(.pr-tempo) .pr-tempo { font-size: 16px; gap: 2px; }
   .pr-transport .pr-skim { display: none; }
   .pr-timing .pr-mobile-skim { display: flex; gap: 6px; }

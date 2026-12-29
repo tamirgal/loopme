@@ -23,7 +23,7 @@ import type { LibraryEngine, PlayerAdapter, PlayerEvents } from './players';
 
 /** Stands in for the persistent iframe: remembers where each video was, like the real engine's `departed`. */
 function fakeEngine() {
-  let current = ''; const times: Record<string, number> = {}; const rates: number[] = [];
+  let current = ''; let actualRate = 1; const times: Record<string, number> = {}; const rates: number[] = [];
   const attached: { id: string; ev: PlayerEvents }[] = [];
   const eng: LibraryEngine = {
     mount: () => undefined, halt: () => undefined, audition: (v) => { if (current) times[current] = times[current] ?? 0; current = v; }, currentVideoId: () => current, destroy: () => undefined,
@@ -31,7 +31,7 @@ function fakeEngine() {
       attached.push({ id, ev });
       queueMicrotask(() => ev.onReady({ durationMs: 100_000, rates: [0.5, 1, 1.5], title: id, channel: 'C' }));
       return { kind: 'youtube', play: () => undefined, pause: () => undefined, seek: () => undefined, getTimeMs: () => times[id] ?? 0, getDurationMs: () => 100_000,
-        isPlaying: () => false, getState: () => 2, setRate: (r) => { rates.push(r); }, getRate: () => 1, getRates: () => [0.5, 1, 1.5], destroy: () => undefined } as PlayerAdapter;
+        isPlaying: () => false, getState: () => 2, setRate: (r) => { rates.push(r); actualRate = Math.floor((r + 1e-8) * 20) / 20; }, getRate: () => actualRate, getRates: () => [0.5, 1, 1.5], destroy: () => undefined } as PlayerAdapter;
     },
   };
   return { eng, times, rates, attached };
@@ -67,6 +67,20 @@ describe('one persistent session across library selections', () => {
     expect(h.result.current.range).toMatchObject({ startMs: 40_000, endMs: 50_000 });
     expect(f.rates.at(-1)).toBe(1.5);               // B's own saved speed is applied to the shared iframe
     expect(h.result.current.rate).toBe(1.5);
+  });
+  it('requests fractional YouTube rates without snapping to presets and persists the confirmed rate', async () => {
+    const f = fakeEngine(); const h = mountHook(f); gate.vidAAAAAAAA(); await flush();
+    act(() => h.result.current.setSpeed(0.85));
+    expect(f.rates.at(-1)).toBe(0.85);
+    act(() => f.attached[0].ev.onRateChange?.(0.85));
+    expect(h.result.current.rate).toBe(0.85);
+    expect(patches.at(-1)?.body).toEqual({ speed: 0.85 });
+    act(() => h.result.current.setSpeed(0.825));
+    expect(f.rates.at(-1)).toBe(0.825);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(h.result.current.rate).toBe(0.8);
+    expect(patches.at(-1)?.body).toEqual({ speed: 0.8 });
+    expect(h.result.current.message).toContain('Player applied 80% for requested 82.5%');
   });
   it('a record that resolves late for a video we already left is ignored (latest selection wins)', async () => {
     const f = fakeEngine(); const h = mountHook(f);

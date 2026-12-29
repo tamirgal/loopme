@@ -9,7 +9,7 @@ it('round-trips compact records, Unicode, arbitrary imported IDs and date format
   const base = { name: '旋律 🎸', notes: 'שקט', startMs: 100, endMs: null, createdAt: date, updatedAt: date };
   const uuid = '73bac559-bece-463d-a839-794974839c85';
   const backup = validateBackup({ format: 'LoopMe', version: 1,
-    videos: [{ ...video, lastLoopId: uuid, tags: [], tagsRev: 0 }, { ...video, videoId: 'bbbbbbbbbbb', lastLoopId: 'old' }],
+    videos: [{ ...video, speed: 0.825, lastLoopId: uuid, tags: [], tagsRev: 0 }, { ...video, videoId: 'bbbbbbbbbbb', lastLoopId: 'old' }],
     items: [{ ...base, id: uuid, videoId: video.videoId, endMs: 602, tags: ['slow'],
       score: [{ id: uuid, at: 200, release: 400, midi: 63, string: 2, fret: 8, step: 1, accidental: 1,
         grace: [{ midi: 62, string: 2, fret: 7 }, { midi: 64 }] },

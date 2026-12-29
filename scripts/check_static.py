@@ -1122,6 +1122,54 @@ def check_guitar_playback_layout(browser, base):
             expect(reader.locator(".sc-playback-tab")).to_be_visible()
 
 
+def check_custom_tempo(browser, base):
+    stamp = "2026-01-01T00:00:00Z"
+    video_id = "aaaaaaaaaaa"
+    video = dict(videoId=video_id, title="Long synthetic guitar practice video",
+                 channel="Practice", durationMs=16000, lastPositionMs=0, speed=1,
+                 range=dict(startMs=None, endMs=None, enabled=False), lastLoopId=None,
+                 createdAt=stamp, updatedAt=stamp, lastOpenedAt=stamp)
+    score = [dict(id=str(UUID(int=i, version=4)), at=at, midi=None, release=None,
+                  bar=dict(meter="4/4", tuplets=[]))
+             for i, at in enumerate((1000, 3000, 5000), 1)]
+    item = dict(videoId=video_id, id="tempo-study", name="Long phrase with timed bars",
+                notes="", startMs=1000, endMs=6000, createdAt=stamp, updatedAt=stamp, score=score)
+    backup = dict(format="LoopMe", version=6, videos=[video], items=[item])
+    for width in (320, 1440):
+        with browser.new_context(viewport={"width": width, "height": 900}) as context:
+            page = context.new_page()
+            page.goto(base + "#/")
+            enable_youtube(page)
+            page.locator('input[type=file]').set_input_files(dict(name="tempo.json",
+                mimeType="application/json", buffer=json.dumps(backup).encode()))
+            expect(page.get_by_text("Restored 1 videos and 1 items.")).to_be_visible()
+            page.goto(base + "#/video/" + video_id + "?sim=1")
+            page.get_by_test_id("loop-row").locator(".pr-loop-row").click()
+            percent = page.get_by_label("Playback speed percentage")
+            bpm = page.get_by_label("Estimated current BPM")
+            expect(bpm).to_have_value("120")
+            percent.fill("82.5")
+            percent.press("Enter")
+            expect(bpm).to_have_value("99")
+            assert page.evaluate("window.__practicePlayer.getRate()") == 0.825
+            page.reload()
+            expect(percent).to_have_value("82.5")
+            expect(bpm).to_have_value("99")
+            if not page.evaluate("window.__practicePlayer.isPlaying()"):
+                page.get_by_test_id("play").click()
+            position = page.evaluate("window.__practicePlayer.getTimeMs()")
+            bpm.fill("90")
+            bpm.press("Enter")
+            assert abs(page.evaluate("window.__practicePlayer.getTimeMs()") - position) < 500
+            expect(percent).to_have_value("75")
+            assert page.evaluate("window.__practicePlayer.isPlaying()")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            controls = page.get_by_role("group", name="Playback speed and tempo")
+            assert controls.bounding_box()["width"] <= width
+            page.reload()
+            expect(percent).to_have_value("75")
+
+
 def check_pickup_and_ending(browser, base):
     stamp = "2026-01-01T00:00:00Z"
     video_id = "aaaaaaaaaaa"
@@ -2180,6 +2228,7 @@ if __name__ == "__main__":
             thread.start()
             browser = playwright.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
+                check_custom_tempo(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_break_entry(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_score_resize(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_free_time_score(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")

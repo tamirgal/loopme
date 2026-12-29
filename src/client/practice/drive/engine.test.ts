@@ -164,11 +164,14 @@ describe('independent clients with shared mock Google Drive', () => {
     }
     const count = d.files.size;
     await b.edit((l) => {
-      l.videos[0].speed = 0.8;
+      l.videos[0].speed = 0.825;
       l.videos[0].range = { startMs: 0, endMs: 3400, enabled: true };
     });
     await b.sync();
     expect(d.files.size).toBe(count);
+    await a.sync();
+    expect((await b.read()).videos[0].speed).toBe(0.825);
+    expect((await a.read()).videos[0].speed).toBe(1);
   });
   it('applies mixed batch choices together and rolls them back if a choice is stale', async () => {
     const drive = new MockDrive(),

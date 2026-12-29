@@ -16,6 +16,11 @@ import { metronome } from './metronomeEngine';
 
 export type PlayerState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; kind: 'blocked' | 'unavailable' | 'network'; message: string };
 
+function supportedSpeed(rates: number[], requested: number, continuous: boolean) {
+  if (!continuous) return nearestRate(rates, requested);
+  return Math.min(Math.max(...rates), Math.max(Math.min(...rates), requested));
+}
+
 const POLL_MS = 50;       // loop/position poll; YouTube has no timeupdate event
 
 /**
@@ -144,13 +149,19 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
       onReady: (info: { durationMs: number; rates: number[]; title: string; channel: string }) => {
         setRates(info.rates);
         if (info.durationMs > 0) setDurationMs(info.durationMs);
-        const want = nearestRate(info.rates, video.speed);
+        const want = supportedSpeed(info.rates, video.speed, !!sim);
         adapter.current?.setRate(want); setRateState(want);
         setPlayer({ status: 'ready' });
         cacheInfo(info);
         if (sim) adapter.current?.seek(startMs);
       },
-      onInfo: cacheInfo,
+      onInfo: (info) => {
+        if (info.rates.length) setRates(info.rates);
+        cacheInfo(info);
+      },
+      onRateChange: (actual) => {
+        if (Number.isFinite(actual) && actual > 0) setRateState(actual);
+      },
       onAutoplayBlocked: () => setAutoplayBlocked(true),
       onPlaying: (p: boolean) => {
         setPlaying(p);
@@ -287,10 +298,11 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
 
   const setSpeed = useCallback((r: number) => {
     const a = adapter.current; if (!a) return;
-    const want = nearestRate(ratesRef.current, r);
+    if (!Number.isFinite(r)) return;
+    const want = supportedSpeed(ratesRef.current, r, a.kind === 'sim');
     a.setRate(want); setRateState(want);
     void api.patchState(videoId, { speed: want }).catch(e => setMessage('Could not save speed: ' + e.message));
-    flash(`Speed ${want}×`);
+    flash(want === r ? `Speed ${want}×` : `Closest supported speed: ${want * 100}%`);
   }, [api, videoId]);
   const stepSpeed = useCallback((dir: 1 | -1) => setSpeed(stepRate(ratesRef.current, rateRef.current, dir)), [setSpeed]);
 

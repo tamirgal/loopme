@@ -1,3 +1,5 @@
+import { PlaybackSpeed } from './PlaybackSpeed';
+import { scoreTempo } from '../../shared/scoreTempo';
 import { ScoreButtons, useScoreDisplay } from './ScoreDisplay';
 import { ScoreReader } from './ScoreReader';
 import { useScoreHistory } from './useScoreHistory';
@@ -555,22 +557,9 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
             </button>
             {!embedded && <CompactVideoButton {...videoSize} />}
             {skimControls}
-            <div className="pr-rate" role="group" aria-label="Playback speed">
-              <button type="button" aria-label="Slower" title="Decrease playback speed"
-                disabled={s.player.status !== 'ready' || !s.rates.some(r => r < s.rate)} onClick={() => s.stepSpeed(-1)}>−</button>
-              <label className="pr-rate-picker">
-                <span aria-hidden="true">Speed</span>
-                <select aria-label="Playback speed" value={s.rate} onChange={(e) => s.setSpeed(Number(e.target.value))}
-                  disabled={s.player.status !== 'ready'} data-testid="speed">
-                  {s.rates.map((r) => <option key={r} value={r}>{r}×</option>)}
-                </select>
-                <svg aria-hidden="true" width="10" height="10" viewBox="0 0 12 12" fill="none">
-                  <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </label>
-              <button type="button" aria-label="Faster" title="Increase playback speed"
-                disabled={s.player.status !== 'ready' || !s.rates.some(r => r > s.rate)} onClick={() => s.stepSpeed(1)}>+</button>
-            </div>
+            <PlaybackSpeed rate={s.rate} rates={s.rates} disabled={s.player.status !== 'ready'}
+              tempo={previewLoop?.endMs != null ? scoreTempo(notes, previewLoop.startMs, previewLoop.endMs) : null}
+              setSpeed={s.setSpeed} stepSpeed={s.stepSpeed} />
           </div>
           {readerUnderVideo && embedded && stackScore && reader}
           {editingScore && scorable && instrument && <section className="sc-panel" aria-label="Free-time score"

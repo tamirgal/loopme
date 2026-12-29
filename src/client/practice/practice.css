@@ -634,11 +634,20 @@ html:has(.pr) { background: var(--paper-root); }
 .pr-transport { gap: 8px; }
 .pr-skim { display: inline-flex; align-items: center; gap: 4px; }
 .pr-rate { display: inline-flex; align-items: center; margin-inline-start: auto; }
-.pr-rate-picker { position: relative; display: inline-flex; align-items: center; }
-.pr-rate-picker span { position: absolute; top: 2px; inset-inline: 0; text-align: center; color: var(--char-ink2); font-size: 11px; pointer-events: none; }
-.pr-rate select { appearance: none; cursor: pointer; min-height: 44px; padding: 12px 12px 0 3px; background: transparent; border: 0; border-radius: 4px; text-align: center; color: var(--on-char-accent); font: inherit; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.pr-rate option { background: var(--char2); color: var(--char-ink); }
-.pr-rate svg { position: absolute; right: 0; top: 24px; color: var(--char-ink2); pointer-events: none; }
+.pr-rate-values { display: grid; justify-items: center; font-variant-numeric: tabular-nums; }
+.pr-rate-detail, .pr-rate-percent, .pr-tempo { display: flex; align-items: center; justify-content: center; }
+.pr-rate input { width: 6.5ch; min-height: 44px; box-sizing: content-box; padding: 0; text-align: right; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; border: 0; border-radius: 4px; text-decoration: underline dotted; text-underline-offset: 4px; }
+.pr-rate input:focus-visible, .pr-rate-presets:focus-within { outline: 2px solid var(--on-char-accent); outline-offset: 2px; }
+.pr-rate-percent { color: var(--char-ink); font-size: 14px; font-weight: 650; }
+.pr-tempo { white-space: nowrap; color: var(--on-char-accent); font-size: 19px; font-weight: 650; gap: 3px; }
+.pr-tempo input { text-align: left; }
+.pr-rate:has(.pr-tempo) .pr-rate-values { grid-template-columns: auto auto; column-gap: 6px; }
+.pr-rate:has(.pr-tempo) .pr-tempo-original { grid-column: 1 / -1; }
+.pr-tempo-original { color: var(--char-ink2); font-size: 11px; white-space: nowrap; }
+.pr-rate-presets { position: relative; display: grid; place-items: center; width: 44px; min-height: 44px; color: var(--char-ink2); cursor: pointer; }
+.pr-rate-presets select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.pr-rate-presets option { background: var(--char2); color: var(--char-ink); }
+.pr-rate-presets svg { pointer-events: none; }
 .pr-controls .pr-rate button { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--char-ink); font-size: 18px; }
 .pr-rate button:enabled:is(:hover,:active) { background: var(--char2); }
 .pr-stage .pr-controls kbd { display: none; }
@@ -651,6 +660,10 @@ html:has(.pr) { background: var(--paper-root); }
   .pr-transport { display: grid; grid-template-columns: auto minmax(0, 1fr); }
 
   .pr-transport .pr-rate { grid-area: 1 / 2; }
+  .pr-transport .pr-rate:has(.pr-tempo) { flex-basis: 100%; justify-content: flex-end; }
+  .pr-rate:has(.pr-tempo) .pr-rate-values { grid-template-columns: auto auto; column-gap: 4px; }
+  .pr-rate:has(.pr-tempo) input { width: 5.5ch; }
+  .pr-rate:has(.pr-tempo) .pr-tempo { font-size: 16px; gap: 2px; }
   .pr-transport .pr-skim { display: none; }
   .pr-timing .pr-mobile-skim { display: flex; gap: 6px; }
   .pr-loop-actions .pr-group { width: auto; flex-wrap: wrap; }

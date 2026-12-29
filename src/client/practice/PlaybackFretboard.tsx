@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { isPitched, noteLabel, pitchName, staffPitch, tuning, writtenPitch, type PitchedNote, type ScoreNote } from '../../shared/score';
 import { guitarPositionsByAttack, guitarStringNames } from './guitarPositions';
+import { fretboardBend } from './fretboardBend';
 import { InstrumentPlayback, type InstrumentTiming } from './InstrumentPlayback';
 
 const inlays = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
@@ -41,6 +42,15 @@ export function PlaybackFretboard({ notes, active, width, timing, scopeStart, sc
     const finger = positions.get(note.id);
     return finger ? [{ note, ...finger }] : [];
   });
+  const bends = soundingPositions.flatMap(finger => {
+    const cue = timing.cues.find(event => event.at === finger.note.at && event.cue?.kind === 'text');
+    if (!cue?.cue || !finger.f) return [];
+    // A simultaneous upper note in a bent double stop remains on its own string.
+    if (soundingPositions.some(other => other.note.at === finger.note.at && other.s > finger.s)) return [];
+    const bend = fretboardBend(cue.cue.text, finger.note.midi);
+    return bend ? [{ ...finger, ...bend, instruction: cue.cue.text }] : [];
+  });
+  const bentPositions = new Set(bends.map(bend => positionKey(bend.s, bend.f)));
   const fingerings = new Map(hints);
   const sounding = new Set<number>();
   for (const finger of soundingPositions) {
@@ -111,7 +121,12 @@ export function PlaybackFretboard({ notes, active, width, timing, scopeStart, sc
     }
   }, [scrolls, soundingLeft, soundingRight, scopeStart, width]);
   const readout = scrolls ? active.map(writtenName).join(' · ') || 'Rest' : undefined;
-  return <InstrumentPlayback instrument="Fretboard" width={width} timing={timing} readout={readout}>
+  const bendReadout = bends.map(bend => {
+    const base = writtenName(bend.note).replace(/-?\d+$/, '');
+    return bend.target ? base + ' → ' + bend.target + ' · target' : bend.instruction.replaceAll('?', '');
+  }).join(' · ');
+  return <InstrumentPlayback instrument="Fretboard" width={width} timing={timing} readout={readout}
+    instructionOverride={bendReadout || undefined}>
     <div ref={viewport} className="sc-fretboard-viewport" tabIndex={scrolls ? 0 : undefined}
       role={scrolls ? 'region' : undefined} aria-label={scrolls ? 'Scrollable fretboard' : undefined}>
       <svg className="score-diagram sc-playback-fretboard" viewBox={`0 0 ${diagramWidth} ${fretboardHeight}`}
@@ -160,7 +175,7 @@ export function PlaybackFretboard({ notes, active, width, timing, scopeStart, sc
             const left = f === 0 ? 0 : fretX(index - 1);
             const right = f === 0 ? nutX : fretX(index);
             return <g key={key} className={finger ? 'sc-fretboard-position sc-fretboard-note' : 'sc-fretboard-position'}
-              data-position={key} data-sounding={isSounding} role="button" tabIndex={key === tabStop ? 0 : -1}
+              data-position={key} data-bent={bentPositions.has(key) || undefined} data-sounding={isSounding} role="button" tabIndex={key === tabStop ? 0 : -1}
               aria-label={`Play ${description}`} onClick={() => playNote(midi)} onFocus={() => setFocused(key)}
               onKeyDown={event => usePosition(event, s, index, midi)}>
               <title>{description}</title>
@@ -173,6 +188,27 @@ export function PlaybackFretboard({ notes, active, width, timing, scopeStart, sc
               </g>}
             </g>;
           }))}
+          {bends.map(bend => {
+            const x = positionX(bend.f);
+            const y = stringY(bend.s);
+            const direction = bend.s < 3 ? 1 : -1;
+            const offset = direction * Math.min(10, 5 + (bend.targetCents ?? 150) / 30);
+            const peak = y + offset;
+            const left = Math.max(nutX, x - 38);
+            const right = Math.min(neckRight, x + 38);
+            const label = bend.target ?? bend.amount;
+            const release = bend.shape === 'release';
+            return <g key={bend.note.id} className="sc-fretboard-bend" pointerEvents="none"
+              role="img" aria-label={writtenName(bend.note) + ', ' + bend.instruction + (label ? ', target ' + label : '')}>
+              <title>{bend.instruction} · target pitch (schematic string deflection)</title>
+              <path className="sc-bend-string" d={`M${left} ${y} Q${x - 20} ${y} ${x} ${peak} Q${x + 20} ${y} ${right} ${y}`} />
+              <path d={`M${x - 15} ${release ? peak : y} V${release ? y : peak}
+                m-2 ${release ? direction * 3 : -direction * 3} l2 ${release ? -direction * 3 : direction * 3} l2 ${release ? direction * 3 : -direction * 3}`}
+                className="sc-bend-direction" />
+
+              <circle className="sc-bend-peak" cx={x} cy={peak} r="4.5" />
+            </g>;
+          })}
       </svg>
     </div>
   </InstrumentPlayback>;

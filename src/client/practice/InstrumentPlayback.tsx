@@ -19,12 +19,13 @@ export type InstrumentTiming = {
   seek: (ms: number) => void;
 };
 
-export function InstrumentPlayback({ instrument, width, children, timing, readout }: {
+export function InstrumentPlayback({ instrument, width, children, timing, readout, instructionOverride }: {
   instrument: 'Piano' | 'Fretboard';
   width: number;
   children: ReactNode;
   timing: InstrumentTiming;
   readout?: string;
+  instructionOverride?: string;
 }) {
   const { cues, from, to, barStarts, firstBarNumber, currentBar, cursor, position, end, seek } = timing;
   const visibleCues = useMemo(() => {
@@ -58,7 +59,7 @@ export function InstrumentPlayback({ instrument, width, children, timing, readou
   return <div className="sc-instrument-panel">
     {cues.length > 0 && <div className="sc-instrument-context" role="group" aria-label="Current chord and instruction">
       {chord && <strong title={chord}><ChordLabel text={chord} /></strong>}
-      {instruction && <span title={label}>{instruction}</span>}
+      {(instructionOverride || instruction) && <span title={label}>{instructionOverride || instruction}</span>}
     </div>}
     <div className="sc-instrument-visual">{children}</div>
     {!timing.untimed && <div className="sc-instrument-timing" role="group" aria-label={`${instrument} timeline · ${scope}`}>

@@ -3,7 +3,7 @@ import { useYouTubeHost } from './youtubeHost';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isPoint, isRangeLoop, pointAt, saveIntent,
-  EMPTY_RANGE, FALLBACK_RATES, loopReset, loopStep, matchingLoop, nearestRate, nextLoopName,
+  EMPTY_RANGE, FALLBACK_RATES, loopReset, loopStep, matchingLoop, nextLoopName,
   rangeComplete, rangeOf, recallOrder, resolveSeek, setPointA, setPointB, stepRate, fmtTime, enterLoopTarget, validateEndpoint,
   type PendingSeek, type PracticeAction, type PracticeLoop, type PracticeVideo, type Range,
 } from '../../shared/practice';
@@ -16,9 +16,16 @@ import { metronome } from './metronomeEngine';
 
 export type PlayerState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; kind: 'blocked' | 'unavailable' | 'network'; message: string };
 
-function supportedSpeed(rates: number[], requested: number, continuous: boolean) {
-  if (!continuous) return nearestRate(rates, requested);
-  return Math.min(Math.max(...rates), Math.max(Math.min(...rates), requested));
+function boundedSpeed(rates: number[], requested: number) {
+  const bounds = rates.length ? rates : FALLBACK_RATES;
+  return Math.min(Math.max(...bounds), Math.max(Math.min(...bounds), requested));
+}
+
+interface SpeedRequest {
+  player: PlayerAdapter;
+  requested: number;
+  save: boolean;
+  timer: number;
 }
 
 const POLL_MS = 50;       // loop/position poll; YouTube has no timeupdate event
@@ -83,6 +90,33 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
   const posRef = useRef(0);
   const persistTimer = useRef<number | undefined>(undefined);
   const recordFor = useRef<string | null>(null);   // the video whose record is loaded: nothing is persisted for a video before this
+
+  const pendingRate = useRef<SpeedRequest | null>(null);
+  const confirmRate = useCallback((request: SpeedRequest, actual: number) => {
+    if (pendingRate.current !== request || adapter.current !== request.player) return;
+    window.clearTimeout(request.timer);
+    pendingRate.current = null;
+    if (!Number.isFinite(actual) || actual <= 0) return;
+    setRateState(actual);
+    if (!request.save || recordFor.current !== videoId) return;
+    void api.patchState(videoId, { speed: actual }).catch(e => setMessage('Could not save speed: ' + e.message));
+    const percent = (value: number) => Number((value * 100).toFixed(2)) + '%';
+    setMessage(Math.abs(actual - request.requested) < 1e-6
+      ? 'Speed ' + percent(actual)
+      : 'Player applied ' + percent(actual) + ' for requested ' + percent(request.requested));
+  }, [api, videoId]);
+
+  const applyRate = useCallback((player: PlayerAdapter, requested: number, save: boolean) => {
+    if (pendingRate.current) window.clearTimeout(pendingRate.current.timer);
+    const request: SpeedRequest = { player, requested, save, timer: 0 };
+    pendingRate.current = request;
+    setRateState(requested);
+    // YouTube can accept rates absent from its advertised presets. Reconcile
+    // against its confirmed rate, including a request that leaves it unchanged.
+    request.timer = window.setTimeout(() => confirmRate(request, player.getRate()), 500);
+    player.setRate(requested);
+    if (player.kind === 'sim') confirmRate(request, player.getRate());
+  }, [confirmRate]);
 
   // ---- load the record (and bump "recently opened")
   useEffect(() => {
@@ -149,8 +183,8 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
       onReady: (info: { durationMs: number; rates: number[]; title: string; channel: string }) => {
         setRates(info.rates);
         if (info.durationMs > 0) setDurationMs(info.durationMs);
-        const want = supportedSpeed(info.rates, video.speed, !!sim);
-        adapter.current?.setRate(want); setRateState(want);
+        const want = boundedSpeed(info.rates, video.speed);
+        if (adapter.current) applyRate(adapter.current, want, false);
         setPlayer({ status: 'ready' });
         cacheInfo(info);
         if (sim) adapter.current?.seek(startMs);
@@ -160,7 +194,9 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
         cacheInfo(info);
       },
       onRateChange: (actual) => {
-        if (Number.isFinite(actual) && actual > 0) setRateState(actual);
+        const request = pendingRate.current;
+        if (request && Math.abs(actual - request.requested) < 1e-6) confirmRate(request, actual);
+        else if (!request && Number.isFinite(actual) && actual > 0) setRateState(actual);
       },
       onAutoplayBlocked: () => setAutoplayBlocked(true),
       onPlaying: (p: boolean) => {
@@ -189,7 +225,13 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     adapter.current = a;
     if (sim) window.__practiceSim = { durationMs: sim.durationMs, adapter: a };
     window.__practicePlayer = a;   // inspection handle for browser checks (read-only use)
-    return () => { a.destroy(); if (adapter.current === a) adapter.current = null; setPlaying(false); };
+    return () => {
+      if (pendingRate.current?.player === a) {
+        window.clearTimeout(pendingRate.current.timer);
+        pendingRate.current = null;
+      }
+      a.destroy(); if (adapter.current === a) adapter.current = null; setPlaying(false);
+    };
   }, [video?.videoId, sim?.durationMs, sim?.failWith, embedHost]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the metronome's handoff: starting it pauses THIS player where it is (position, A/B range and selection untouched)
@@ -299,11 +341,8 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
   const setSpeed = useCallback((r: number) => {
     const a = adapter.current; if (!a) return;
     if (!Number.isFinite(r)) return;
-    const want = supportedSpeed(ratesRef.current, r, a.kind === 'sim');
-    a.setRate(want); setRateState(want);
-    void api.patchState(videoId, { speed: want }).catch(e => setMessage('Could not save speed: ' + e.message));
-    flash(want === r ? `Speed ${want}×` : `Closest supported speed: ${want * 100}%`);
-  }, [api, videoId]);
+    applyRate(a, boundedSpeed(ratesRef.current, r), true);
+  }, [applyRate]);
   const stepSpeed = useCallback((dir: 1 | -1) => setSpeed(stepRate(ratesRef.current, rateRef.current, dir)), [setSpeed]);
 
   // Loop edits show at once; LoopSync tells the database (ordered, create-aware, delete-aware) — see loopSync.ts.

@@ -1135,6 +1135,19 @@ def check_custom_tempo(browser, base):
     item = dict(videoId=video_id, id="tempo-study", name="Long phrase with timed bars",
                 notes="", startMs=1000, endMs=6000, createdAt=stamp, updatedAt=stamp, score=score)
     backup = dict(format="LoopMe", version=6, videos=[video], items=[item])
+
+    def wait_for_saved_speed(page, rate):
+        page.wait_for_function("""([videoId, rate]) => new Promise(resolve => {
+            const request = indexedDB.open('loopme:' + new URL('.', document.baseURI).pathname);
+            request.onsuccess = () => {
+                const database = request.result;
+                const read = database.transaction('videos').objectStore('videos').get(videoId);
+                read.onsuccess = () => { database.close(); resolve(read.result?.speed === rate); };
+                read.onerror = () => { database.close(); resolve(false); };
+            };
+            request.onerror = () => resolve(false);
+        })""", arg=[video_id, rate])
+
     for width in (320, 1440):
         with browser.new_context(viewport={"width": width, "height": 900}) as context:
             page = context.new_page()
@@ -1148,10 +1161,13 @@ def check_custom_tempo(browser, base):
             percent = page.get_by_label("Playback speed percentage")
             bpm = page.get_by_label("Estimated current BPM")
             expect(bpm).to_have_value("120")
+            page.get_by_label("Playback speed", exact=True).select_option("custom")
+            expect(percent).to_be_focused()
             percent.fill("82.5")
             percent.press("Enter")
             expect(bpm).to_have_value("99")
             assert page.evaluate("window.__practicePlayer.getRate()") == 0.825
+            wait_for_saved_speed(page, 0.825)
             page.reload()
             expect(percent).to_have_value("82.5")
             expect(bpm).to_have_value("99")
@@ -1166,6 +1182,7 @@ def check_custom_tempo(browser, base):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             controls = page.get_by_role("group", name="Playback speed and tempo")
             assert controls.bounding_box()["width"] <= width
+            wait_for_saved_speed(page, 0.75)
             page.reload()
             expect(percent).to_have_value("75")
 

@@ -34,7 +34,7 @@ export function PlaybackSpeed({ rate, rates, tempo, disabled, setSpeed, stepSpee
     <div className="pr-rate-values">
       {tempo && <div className="pr-tempo" title={tempo.variable ? 'Estimated average tempo from variable bar timings' : 'Estimated tempo from bar timings'}>
         <span aria-hidden="true">♩ ≈</span>
-        <EditableNumber value={tempo.bpm * rate} label="Estimated current BPM" disabled={disabled}
+        <EditableNumber value={Math.round(tempo.bpm * rate)} label="Estimated current BPM" disabled={disabled}
           change={bpm => setSpeed(bpm / tempo.bpm)} />
       </div>}
       <div className="pr-rate-detail">
@@ -54,7 +54,7 @@ export function PlaybackSpeed({ rate, rates, tempo, disabled, setSpeed, stepSpee
           </svg>
         </label>
       </div>
-      {tempo && rate !== 1 && <small className="pr-tempo-original">Original ≈ {display(tempo.bpm)}</small>}
+      {tempo && rate !== 1 && <small className="pr-tempo-original">Original ≈ {Math.round(tempo.bpm)}</small>}
     </div>
     <button type="button" aria-label="Faster" title="Increase playback speed"
       disabled={disabled || !rates.some(r => r > rate)} onClick={() => stepSpeed(1)}>+</button>

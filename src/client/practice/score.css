@@ -463,3 +463,7 @@ sup.sc-chord-quality {position:relative;top:-.38em;vertical-align:baseline}
   outline:2px solid var(--sc-current);outline-offset:2px
 }
 .sc-technique {color:var(--sc-ink)}
+.sc-tab-gesture[data-lit=true],.sc-tab-gesture:hover {color:var(--sc-current)}
+.sc-tab-gesture text,.sc-tab-gesture path {paint-order:stroke fill}
+.sc-tab-gesture text {stroke:var(--sc-paper);stroke-width:3px}
+.sc-tab-gesture .sc-legato text {font:italic bold 12px var(--sc-score-serif)}

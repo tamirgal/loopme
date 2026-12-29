@@ -42,12 +42,13 @@ export function GuitarTechnique({ mark, x, y, room }: {
   mark: NonNullable<ReturnType<typeof guitarTechnique>>; x: number; y: number; room: number;
 }) {
   const stacked = mark.shape === 'legato' || mark.shape === 'uncertain';
-  const width = stacked ? 18 : 18 + (mark.label ? 3 + mark.label.length * 12 : 0);
+  const label = mark.label.replace('?', '');
+  const width = stacked ? 18 : 18 + (label ? 3 + label.length * 12 : 0);
   const scale = Math.min(1, room / width);
   return <g transform={`translate(${x} ${y - 9}) scale(${scale}) translate(${-width / 2} -9)`}>
     <rect width={width} height="19" fill="transparent" />
     <path d={shapes[mark.shape]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    {mark.label && <text x={stacked ? 9 : 20} y={mark.shape === 'legato' ? 12 : 15}
-      textAnchor={stacked ? 'middle' : 'start'} fill="currentColor" fontSize={mark.shape === 'legato' ? 13 : 15} fontWeight="600">{mark.label}</text>}
+    {label && <text x={stacked ? 9 : 20} y={mark.shape === 'legato' ? 12 : 15}
+      textAnchor={stacked ? 'middle' : 'start'} fill="currentColor" fontSize={mark.shape === 'legato' ? 13 : 15} fontWeight="600">{label}</text>}
   </g>;
 }

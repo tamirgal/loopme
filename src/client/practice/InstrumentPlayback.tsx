@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { ScoreNote } from '../../shared/score';
 import { fmtPrecise } from '../../shared/practice';
 import { ChordLabel, currentScoreCues } from './ScoreCues';
+import { guitarTechnique } from './GuitarTechnique';
 import { displayCueText } from './cueText';
 
 export type InstrumentTiming = {
@@ -46,6 +47,7 @@ export function InstrumentPlayback({ instrument, width, children, timing, readou
   }, [cues, from, to, width]);
   const current = currentScoreCues(cues, position, end);
   const label = current.text?.cue && displayCueText(current.text.cue.text);
+  const instruction = label && guitarTechnique(label) ? label.replaceAll('?', '') : label;
   const chord = current.chord?.cue && displayCueText(current.chord.cue.text);
   const percent = (at: number) => 100 * (Math.min(to, Math.max(from, at)) - from) / Math.max(1, to - from);
   const activeStart = currentBar ?? from;
@@ -56,7 +58,7 @@ export function InstrumentPlayback({ instrument, width, children, timing, readou
   return <div className="sc-instrument-panel">
     {cues.length > 0 && <div className="sc-instrument-context" role="group" aria-label="Current chord and instruction">
       {chord && <strong title={chord}><ChordLabel text={chord} /></strong>}
-      {label && <span title={label}>{label}</span>}
+      {instruction && <span title={label}>{instruction}</span>}
     </div>}
     <div className="sc-instrument-visual">{children}</div>
     {!timing.untimed && <div className="sc-instrument-timing" role="group" aria-label={`${instrument} timeline · ${scope}`}>

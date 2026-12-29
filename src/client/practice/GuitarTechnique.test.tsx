@@ -1,3 +1,4 @@
+import { tabSpans } from './TabTechnique';
 import { expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { guitarTechnique } from './GuitarTechnique';
@@ -33,4 +34,24 @@ it('aligns repeated marks with the printed attacks and keeps the original seek t
   expect(svg).not.toContain('…');
   for (const cue of cues) expect(svg).toContain(`data-cue-time="${cue.at}"`);
   expect(cues).toEqual(before);
+});
+
+it('anchors bends on the lower string of a double stop and ends before the next attack', () => {
+  const spans = tabSpans([
+    { x: 80, at: 530, s: 1, f: 15 }, { x: 80, at: 530, s: 0, f: 15 },
+    { x: 120, at: 865, s: 1, f: 13 },
+  ], 160);
+  expect(spans.get(530)).toMatchObject({ s: 1, end: 120 });
+  expect(spans.get(865)?.end).toBe(160);
+  const cues: ScoreNote[] = [
+    { id: 'b', midi: null, release: null, at: 530, cue: { kind: 'text', text: '½ bend ↘' } },
+    { id: 'c', midi: null, release: null, at: 530, cue: { kind: 'chord', text: 'C/G?' } },
+  ];
+  const layout = layoutStaffCues(cues, () => 80, 0, 160);
+  const svg = renderToStaticMarkup(<svg><StaffCues layout={layout} spans={spans} bottom={14}
+    stacked seek={() => {}} activeAt={new Set([530])} /></svg>);
+  expect(svg).toContain('data-lit="true"');
+  expect(svg).toContain('data-cue-time="530"');
+  expect(svg).toContain('<title>C/G?</title>C/G</text>');
+  expect(svg).toContain('M89 50 Q100 50 100 19');
 });

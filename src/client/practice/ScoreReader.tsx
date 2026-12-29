@@ -1,5 +1,7 @@
 import { PlaybackBarSystem, playbackViewBox, type PlaybackStaffGeometry } from './BarStaff';
 import { GraceNotes, graceAccidentals, spaceForGraceNotes } from './GraceNotes';
+import { guitarTechnique } from './GuitarTechnique';
+import { tabSpans } from './TabTechnique';
 import { layoutStaffCues, StaffCues } from './StaffCues';
 import { useScoreAudio } from './useScoreAudio';
 import { barMarkers, notationSpans, quantizeBar } from '../../shared/scoreBars';
@@ -99,6 +101,9 @@ function StaffLine({
     return before.x + (after.x - before.x) * (at - before.at) / Math.max(1, after.at - before.at);
   }
   const layout = layoutStaffCues(cues, xAt, 8, width - 8);
+  const gestures = tab ? tabSpans(visible.flatMap((group, i) =>
+    [...guitarPositions(group.filter(isPitched)).values()].map(fret => ({ ...fret, x: noteX(i), at: group[0].at }))
+  ), width - 8) : undefined;
   const alterations = new Map<number, number>();
   return (
     <svg
@@ -190,7 +195,7 @@ function StaffLine({
           </g>
         );
       })}
-      <StaffCues layout={layout} bottom={cueBottom} stacked={geometry.cueLanes === 2} seek={seek} />
+      <StaffCues layout={layout} spans={gestures} activeAt={new Set(active.map(a => a.at))} bottom={cueBottom} stacked={geometry.cueLanes === 2} seek={seek} />
       {position >= from && (position < to || parked && position === to) && <line className="sc-score-playhead" data-playhead-time={position}
         x1={xAt(position)} x2={xAt(position)} y1={tab ? 31 : 12} y2={tab ? 99 : 76} />}
     </svg>
@@ -222,7 +227,14 @@ export function ScoreReader({
   const playNote = (midi: number) => audition(midi, true);
   const notes = useMemo(() => events.filter(isScoreNote), [events]);
   const cues = useMemo(() => events.filter(n => n.cue), [events]);
-  const cueLanes = useMemo(() => new Set(cues.map(event => event.cue?.kind)).size, [cues]);
+  // Pair one harmony line above the staff with fret-anchored techniques on TAB.
+  // Keep every cue for the timing model, including hidden uncertainty metadata.
+  const printed = useMemo(() => cues.filter(event => {
+    const mark = event.cue?.kind === 'text' && guitarTechnique(event.cue.text);
+    if (mark && mark.shape === 'uncertain') return false;
+    return !alignNotation || (view === 'Guitar tab') === !!mark;
+  }), [cues, alignNotation, view]);
+  const cueLanes = useMemo(() => new Set(printed.map(event => event.cue?.kind)).size, [printed]);
   const timed = useMemo(() => timedEvents(notes, end), [notes, end]);
   const spans = useMemo(() => notationSpans(barMarkers(events), start, end, timed, cues), [events, start, end, timed, cues]);
   const opening = useMemo(() => {
@@ -317,10 +329,10 @@ export function ScoreReader({
         : piano ? <PlaybackPiano notes={notes} active={active} timing={timing} playNote={playNote} />
         :
         activeBar && rhythm && !rhythm.warning ? (
-          <PlaybackBarSystem spans={spans} events={timed} current={currentBar} cues={cues} keySignature={writtenKey}
+          <PlaybackBarSystem spans={spans} events={timed} current={currentBar} cues={printed} keySignature={writtenKey}
             position={cursor} active={parked ? [] : activeEvents(notes, position, end)} seek={seek} geometry={geometry} tab={tab} />
         ) : (
-          <PhraseStaff notes={freeNotes} cues={cues} start={freeStart} position={position} cursor={cursor}
+          <PhraseStaff notes={freeNotes} cues={printed} start={freeStart} position={position} cursor={cursor}
             geometry={geometry} parked={parked} end={freeEnd} seek={seek} keySignature={writtenKey} tab={tab} />
         )
       }

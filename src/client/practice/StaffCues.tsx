@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react';
 import type { ScoreNote } from '../../shared/score';
+import { TabTechnique, type TabSpans } from './TabTechnique';
 import { GuitarTechnique, guitarTechnique } from './GuitarTechnique';
 import { ChordLabel } from './ScoreCues';
 import { displayCueText } from './cueText';
@@ -28,7 +29,8 @@ export function layoutStaffCues(cues: ScoreNote[], xAt: (at: number) => number, 
       const nextX = next ? next.x - 5 - (next.mark ? Math.min(32, (next.x - x) / 2) : next === last ? reserve : 0) : right;
       const alignEnd = event === last?.event && alignLast;
       const capacity = Math.floor((alignEnd ? reserve : nextX - x) / characterWidth);
-      const shown = text.length <= capacity ? text : capacity > 1 ? text.slice(0, capacity - 1) + '…' : '';
+      const printed = kind === 'chord' ? text.replace(/\?$/, '') : text;
+      const shown = printed.length <= capacity ? printed : capacity > 1 ? printed.slice(0, capacity - 1) + '…' : '';
       const room = Math.min(previous ? x - previous.x : 2 * (x - left),
         next ? next.x - x : 2 * (right - x)) - 3;
       return { event, kind, text, shown, x, alignEnd, fontSize, mark, room };
@@ -36,12 +38,15 @@ export function layoutStaffCues(cues: ScoreNote[], xAt: (at: number) => number, 
   });
 }
 
-export function StaffCues({ layout, bottom, stacked, seek }: {
+export function StaffCues({ layout, bottom, stacked, seek, spans, activeAt }: {
+  spans?: TabSpans; activeAt?: Set<number>;
   layout: ReturnType<typeof layoutStaffCues>; bottom: number; stacked: boolean; seek: (ms: number) => void;
 }) {
+  const tabMarks = spans && layout.some(item => item.mark && spans.has(item.event.at));
   return <g aria-label="Timed staff annotations">
     {layout.map(({ event, text, shown, x, kind, alignEnd, fontSize, mark, room }) => {
-      const y = bottom - (stacked && kind === 'text' ? 26 : 0);
+      const span = spans?.get(event.at);
+      const y = bottom - (stacked && (tabMarks ? kind === 'chord' : kind === 'text') ? 26 : 0);
       const action = {
         role: 'button', tabIndex: 0, 'aria-label': text, 'data-cue-time': event.at,
         onClick: () => seek(event.at),
@@ -53,6 +58,14 @@ export function StaffCues({ layout, bottom, stacked, seek }: {
           }
         },
       };
+      if (mark?.shape === 'uncertain') return null;
+      if (mark && span && span.end - span.x >= 12) return <g key={event.id} className="sc-staff-cue sc-technique sc-tab-gesture"
+        data-lit={activeAt?.has(event.at)} data-technique={mark.shape} {...action}>
+        <title>{text}</title>
+        <rect x={span.x - 3} y={mark.shape === 'legato' ? 47 + span.s * 10 : 0}
+          width={span.end - span.x} height={mark.shape === 'legato' ? 20 : 30} fill="transparent" />
+        <TabTechnique span={span} mark={mark} />
+      </g>;
       if (mark && room >= 9) return <g key={event.id} className="sc-staff-cue sc-technique"
         data-technique={mark.shape} {...action}>
         <title>{text}</title>

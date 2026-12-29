@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { guitarTechnique } from './GuitarTechnique';
+import { tabSpans } from './TabTechnique';
 import { layoutStaffCues, StaffCues } from './StaffCues';
 import type { GraceNote, ScoreNote } from '../../shared/score';
 import { GraceNotes, graceAccidentals, spaceForGraceNotes } from './GraceNotes';
@@ -53,7 +55,7 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
   const layout = placeGraceNotes(rhythm, positions, finish - startX);
   const inBar = cues.filter(cue => cue.at >= span.marker.at && cue.at < span.end);
   const xAt = (at: number) => positionInBar(span, rhythm, layout.slotPositions, at);
-  const labels = layoutStaffCues(inBar, xAt, 8, width - 8);
+  const labels = layoutStaffCues(inBar, xAt, 8, width - 8, attackPositions([{ rhythm, ...layout }]));
   const stacked = new Set(labels.map(label => label.kind)).size === 2;
   const cueBottom = staffTop - 4;
   const cueHeight = labels.length ? (stacked ? 54 : 28) : 0;
@@ -72,6 +74,17 @@ export function BarStaff({ span, rhythm, cues, keySignature, position, active, s
 
 const staffY = (step: number) => 78 - step * 4.5;
 type Rhythm = ReturnType<typeof quantizeBar>;
+// Snap technique marks to engraved attacks, leaving the playhead and seek times in performance time.
+function attackPositions(layouts: { rhythm: Rhythm; slotPositions: number[] }[]) {
+  const positions = new Map<number, number>();
+  for (const { rhythm, slotPositions } of layouts) {
+    for (const part of rhythm.parts) {
+      if (part.note && !part.tieIn) positions.set(part.note.at, slotPositions[part.at]);
+    }
+  }
+  return positions;
+}
+
 function positionInBar(span: BarSpan, rhythm: Rhythm, positions: number[], at: number) {
   const fraction = Math.min(1, (at - span.marker.at) / (span.end - span.marker.at));
   const { fractions } = rhythm;
@@ -294,7 +307,7 @@ export function playbackViewBox({ width, top, bottom, cueLanes }: PlaybackStaffG
 
 export function PlaybackBarSystem({ spans, events, current, cues, keySignature, position, active, seek, geometry, tab = false }: {
   spans: BarSpan[]; events: Parameters<typeof quantizeBar>[1]; current: number; cues: ScoreNote[]; keySignature?: string;
-  position: number; active: { id: string }[]; seek: (at: number) => void; geometry: PlaybackStaffGeometry; tab?: boolean;
+  position: number; active: { id: string; at: number }[]; seek: (at: number) => void; geometry: PlaybackStaffGeometry; tab?: boolean;
 }) {
   const { width, top, measures: count, aligned } = geometry;
   const first = Math.floor(current / count) * count;
@@ -328,8 +341,27 @@ export function PlaybackBarSystem({ spans, events, current, cues, keySignature, 
     const bar = layouts.find(item => at >= item.span.marker.at && at < item.span.end) ?? layouts[0];
     return positionInBar(bar.span, bar.rhythm, bar.slotPositions, at);
   };
-  const timed = cues.filter(event => event.at >= layouts[0].span.marker.at && event.at < last.span.end);
-  const labels = layoutStaffCues(timed, xAt, 10, width - 8);
+  const attacks = useMemo(() => {
+    const positions = attackPositions(layouts);
+    // An anticipated downbeat can be printed as a tie-in, including at the start of a clip.
+    for (const { rhythm, span, slotPositions } of layouts) {
+      for (const { note, at, tieIn } of rhythm.parts) {
+        if (note && tieIn && at === 0 && span.marker.at - note.at <= 60) positions.set(note.at, slotPositions[at]);
+      }
+    }
+    return positions;
+  }, [layouts]);
+  const timed = cues.filter(event => {
+    const onAttack = event.cue?.kind === 'text' && guitarTechnique(event.cue.text) && attacks.has(event.at);
+    return onAttack || (event.at >= layouts[0].span.marker.at && event.at < last.span.end);
+  });
+  const labels = layoutStaffCues(timed, xAt, 10, width - 8, attacks);
+  const gestures = useMemo(() => fingerings && tabSpans(events.flatMap(({ note }) => {
+    const x = attacks.get(note.at);
+    const fret = fingerings.get(note.id);
+    return x === undefined || !fret ? [] : [{ ...fret, at: note.at, x }];
+  }), last.endX), [events, fingerings, attacks, last.endX]);
+  const activeAt = new Set(active.map(a => a.at));
   // The staff bounds already reserve room for the highest stems, beams and tuplet marks.
   const labelBottom = tab ? 14 : top - 4;
   return <div className="sc-playback-system">
@@ -345,7 +377,7 @@ export function PlaybackBarSystem({ spans, events, current, cues, keySignature, 
             <text x={layout.startX} y="57" fontSize="12">Unquantized measure</text></g>
           : <EngravedBar {...layout} keySignature={keySignature} position={position} active={active} seek={seek} tab={tab} fingerings={fingerings} beam />}
       </g>)}
-      <StaffCues layout={labels} bottom={labelBottom} stacked={geometry.cueLanes === 2} seek={seek} />
+      <StaffCues layout={labels} spans={gestures} activeAt={activeAt} bottom={labelBottom} stacked={geometry.cueLanes === 2} seek={seek} />
       <line className="sc-score-playhead" data-playhead-time={position} x1={xAt(position)} x2={xAt(position)}
         y1={tab ? 31 : 27} y2={tab ? 99 : 88} />
     </svg>

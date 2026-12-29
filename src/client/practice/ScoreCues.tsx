@@ -8,6 +8,7 @@ type Kind = NonNullable<ScoreNote['cue']>['kind'];
 const label = { chord: 'Chord symbol', text: 'Text cue' };
 
 export function ChordLabel({ text, staff = false }: { text: string; staff?: boolean }) {
+  text = text.replace(/\?$/, '');
   const match = /^([A-G][♭♯b#]{0,2})([^/]*)(\/[A-G][♭♯b#]{0,2})?$/u.exec(text);
   if (!match) return text;
   const [, root, quality, bass] = match;

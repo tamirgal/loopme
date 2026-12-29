@@ -12,6 +12,7 @@ export interface PlayerInfo { durationMs: number; rates: number[]; title: string
 export interface PlayerEvents {
   onReady(info: PlayerInfo): void;
   onPlaying(playing: boolean): void;
+  onRateChange?(rate: number): void;
   onEnded(): void;
   /** `blocked` = the owner disallows embedding; `unavailable` = private/removed/invalid; `network` = the API never loaded. */
   onError(kind: 'blocked' | 'unavailable' | 'network', message: string): void;
@@ -118,6 +119,7 @@ export function createYouTubePlayer(host: HTMLElement, videoId: string, startMs:
           ev.onPlaying(e.data === YT.PlayerState.PLAYING);
           if (e.data === YT.PlayerState.ENDED) ev.onEnded();
         },
+        onPlaybackRateChange: (e: { data: number }) => { if (!destroyed) ev.onRateChange?.(e.data); },
         onAutoplayBlocked: () => ev.onAutoplayBlocked?.(),
         onError: (e: { data: number }) => { const c = classifyYouTubeError(e.data); ev.onError(c.kind, c.message); },
       },
@@ -240,6 +242,7 @@ export function createLibraryEngine(embedHost = accountHost): LibraryEngine {
             const d = Math.round((yt?.getDuration?.() ?? 0) * 1000);
             if (d > 0 && d !== lastDur) { lastDur = d; t?.onInfo?.(info()); }
           },
+          onPlaybackRateChange: (e: { data: number }) => { if (my === gen) to()?.onRateChange?.(e.data); },
           onAutoplayBlocked: () => { if (my !== gen) return; blocked = true; to()?.onAutoplayBlocked?.(); },
           onError: (e: { data: number }) => { if (my !== gen) return; error = classifyYouTubeError(e.data); to()?.onError(error.kind, error.message); },
         },
@@ -379,7 +382,12 @@ export function createSimPlayer(host: HTMLElement, startMs: number, durationMs: 
     getDurationMs: () => durationMs,
     isPlaying: () => playing,
     getState: () => (playing ? 1 : 2),
-    setRate: (r) => { rate = r; },
+    setRate: (r) => {
+      const now = performance.now();
+      if (playing) t = Math.min(durationMs, t + (now - last) * rate);
+      last = now;
+      rate = r;
+    },
     getRate: () => rate,
     getRates: () => rates,
     destroy: () => { clearInterval(tick); clearTimeout(readyTimer); host.replaceChildren(); },

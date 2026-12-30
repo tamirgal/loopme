@@ -237,3 +237,55 @@ it.each([[0, 6], [8, 8], [6, 9], [7, 9], [2, 9]] as const)('round-trips beat sub
   expect((await api.video(video)).loops[0].score).toEqual([tone, bar, end]);
   await api.forget(video);
 });
+
+it('imports score updates atomically, preserving other events and rejecting stale updates', async () => {
+  const { scoreContext, scoreRevision } = await import('../../shared/scoreTransfer');
+  const video = 'transfer001';
+  await api.open(video);
+  const loop = await api.addLoop(video, { name: 'Example', startMs: 100, endMs: 2000, notes: 'Keep' });
+  const context = scoreContext(video, loop);
+  const note = { id: crypto.randomUUID(), midi: 60, at: 200, release: 400 };
+  const chord = { id: crypto.randomUUID(), midi: null, at: 200, release: null, cue: { kind: 'chord' as const, text: 'C' } };
+  const bar = { id: crypto.randomUUID(), midi: null, at: 100, release: null, bar: { meter: '4/4' as const, tuplets: [6, 0, 0, 0] as const } };
+  const technique = { id: crypto.randomUUID(), midi: null, at: 300, release: 450, cue: { kind: 'text' as const, text: 'Vibrato' } };
+  const key = { id: crypto.randomUUID(), midi: null, at: 100, release: null, keySignature: 'C major' };
+  const otherEvents = [chord, { ...bar, bar: { ...bar.bar, tuplets: [...bar.bar.tuplets] } }, technique, key];
+  const base = { format: 'LoopMeScoreUpdate' as const, version: 1 as const, videoId: video, loopId: loop.id, startMs: 100, endMs: 2000 };
+  const replace = { ...base, expectedRevision: context.scoreRevision, operation: 'replace' as const, events: [note, ...otherEvents] };
+  await api.writeScoreChanges(video, loop.id, replace);
+  expect((await api.writeScoreChanges(video, loop.id, replace)).edits).toEqual([]);
+  const result = [{ ...note, string: 2, fret: 5 }, ...otherEvents];
+  const patch = { ...base, expectedRevision: scoreRevision([note, ...otherEvents]), resultRevision: scoreRevision(result),
+    operation: 'patch' as const, changes: [{ action: 'edit' as const, id: note.id, fields: { string: 2, fret: 5 } }] };
+  const [first, retry] = await Promise.all([api.writeScoreChanges(video, loop.id, patch), api.writeScoreChanges(video, loop.id, patch)]);
+  expect(first.score).toEqual(expect.arrayContaining(result));
+  expect(retry.edits).toEqual([]);
+  await expect(api.writeScoreChanges(video, loop.id, replace)).rejects.toThrow('score has changed');
+  await expect(api.writeScoreChanges(video, loop.id, { ...patch, endMs: 1999 })).rejects.toThrow('range has changed');
+  const saved = (await api.video(video)).loops[0];
+  expect(saved.notes).toBe('Keep');
+  expect(saved.score).toEqual(expect.arrayContaining(result));
+  await api.forget(video);
+});
+
+it('rejects a competing update or invalid score and can atomically delete events', async () => {
+  const { scoreRevision } = await import('../../shared/scoreTransfer');
+  const video = 'transfer002';
+  await api.open(video);
+  const loop = await api.addLoop(video, { startMs: 100, endMs: 2000 });
+  const note = { id: crypto.randomUUID(), midi: 60, at: 500, release: 600 };
+  const base = { format: 'LoopMeScoreUpdate' as const, version: 1 as const, videoId: video, loopId: loop.id,
+    startMs: 100, endMs: 2000, operation: 'replace' as const, expectedRevision: scoreRevision([]) };
+  await expect(api.writeScoreChanges(video, loop.id, { ...base, events: [{ ...note, string: 0, fret: 5 }] })).rejects.toThrow();
+  await expect(api.writeScoreChanges(video, loop.id, { ...base, events: [note, { ...note, id: crypto.randomUUID() }] })).rejects.toThrow('Duplicate');
+  const results = await Promise.allSettled([
+    api.writeScoreChanges(video, loop.id, { ...base, events: [note] }),
+    api.writeScoreChanges(video, loop.id, { ...base, events: [{ ...note, midi: 61 }] }),
+  ]);
+  expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected']);
+  const remove = { ...base, operation: 'patch' as const, expectedRevision: scoreRevision([note]),
+    resultRevision: scoreRevision([]), changes: [{ action: 'remove' as const, id: note.id }] };
+  expect((await api.writeScoreChanges(video, loop.id, remove)).score).toEqual([]);
+  expect((await api.writeScoreChanges(video, loop.id, remove)).edits).toEqual([]);
+  await api.forget(video);
+});

@@ -1,7 +1,10 @@
 """Exercise dist on an ordinary static host with a fresh browser profile."""
 import json
+import base64
+import hashlib
 import os
 import re
+import runpy
 import shutil
 import tempfile
 import threading
@@ -2236,6 +2239,80 @@ def check(browser, base, directory):
     context.close()
 
 
+def check_score_transfer(browser, base):
+    video_id = "transfer001"
+    stamp = "2026-01-01T00:00:00.000Z"
+    video = dict(videoId=video_id, title="Practice study", channel="", durationMs=5000,
+                 lastPositionMs=1000, speed=1, range=dict(startMs=1000,endMs=3000,enabled=True),
+                 lastLoopId=None, createdAt=stamp, updatedAt=stamp, lastOpenedAt=stamp)
+    item = dict(videoId=video_id, id="transfer", name="A longer phrase for practicing rhythm and fingering",
+                notes="Preserve this", startMs=1000, endMs=3000, createdAt=stamp, updatedAt=stamp)
+    note = dict(id=str(UUID(int=1, version=4)), at=1100,midi=60,release=1600,string=2,fret=5)
+    chord = dict(id=str(UUID(int=2, version=4)), at=1100,midi=None,release=None,cue=dict(kind="chord",text="C"))
+    bar = dict(id=str(UUID(int=3, version=4)), at=1000,midi=None,release=None,bar=dict(meter="4/4",tuplets=[]))
+    events = [bar,chord,note]
+    update = dict(format="LoopMeScoreUpdate",version=1,videoId=video_id,loopId=item["id"],
+                  startMs=1000,endMs=3000,expectedRevision=hashlib.sha256(b"[]").hexdigest(),
+                  operation="replace",events=events)
+    raw = json.dumps(update,separators=(",",":")).encode()
+    route = "#/score-import/s" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    helper = runpy.run_path(str(Path(__file__).resolve().parents[1] / ".agents/skills/loopme-transcribe/scripts/prepare_score.py"))["prepare"]
+    for width in (320, 1280):
+        with browser.new_context(viewport={"width":width,"height":900}, permissions=["clipboard-read","clipboard-write"]) as context:
+            page = context.new_page()
+            page.goto(base + "#/")
+            enable_youtube(page)
+            page.locator('input[type=file]').set_input_files(dict(name="score.json",mimeType="application/json",
+                buffer=json.dumps(dict(format="LoopMe",version=1,videos=[video],items=[item])).encode()))
+            expect(page.get_by_text("Restored 1 videos and 1 items.")).to_be_visible()
+            page.goto(base + "#/video/" + video_id + "?sim=1")
+            page.get_by_test_id("loop-row").locator(".pr-loop-row").click()
+            page.get_by_role("button",name="Edit score",exact=True).click()
+            editor = page.get_by_role("region",name="Free-time score")
+            trigger = editor.get_by_role("button",name="Score JSON",exact=True)
+            trigger.focus()
+            trigger.press("Space")
+            expect(editor.get_by_role("button",name="Copy score context")).to_be_visible()
+            editor.get_by_role("button",name="Copy score context").press("Escape")
+            expect(trigger).to_be_focused()
+            expect(trigger).to_have_attribute("aria-expanded","false")
+            trigger.click()
+            with page.expect_download() as download:
+                editor.get_by_role("button",name="Export score JSON").click()
+            exported = json.loads(download.value.path().read_text())
+            assert exported["scoreRevision"] == update["expectedRevision"]
+            editor.get_by_role("button",name="Copy score context").click()
+            assert json.loads(page.evaluate("navigator.clipboard.readText()")) == exported
+            prepared = helper(exported, "replace", events)
+            editor.get_by_role("button",name="Import score JSON").click()
+            editor.get_by_role("textbox",name="Paste score update JSON").fill(json.dumps(prepared))
+            editor.get_by_role("button",name="Review update").click()
+            expect(editor.get_by_text("3 added · 0 edited · 0 deleted")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if os.environ.get("SCORE_TRANSFER_SCREENSHOTS"):
+                editor.locator(".sc-transfer-panel").screenshot(path=f"/tmp/loopme-score-transfer-{width}.png")
+            editor.get_by_role("button",name="Copy import link").click()
+            expect(editor.get_by_text("Import link copied.")).to_be_visible()
+            copied_link = page.evaluate("navigator.clipboard.readText()")
+            assert copied_link.startswith(base + "#/score-import/")
+            editor.get_by_role("button",name="Apply update").click()
+            expect(editor.locator(".sc-tone")).to_have_count(1)
+            editor.get_by_role("button",name="Undo",exact=True).click()
+            expect(editor.locator(".sc-tone")).to_have_count(0)
+            page.goto(copied_link)
+            expect(page.get_by_role("heading",name="Review score update")).to_be_visible()
+            page.get_by_role("button",name="Apply update").click()
+            expect(page.get_by_text("Score update applied.")).to_be_visible()
+            page.reload()
+            expect(page.get_by_text("0 added · 0 edited · 0 deleted")).to_be_visible()
+    with browser.new_context() as context:
+        page = context.new_page()
+        page.goto(base + "#/")
+        enable_youtube(page)
+        page.goto(base + route)
+        expect(page.get_by_text("The target saved loop is missing",exact=False)).to_be_visible()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as playwright:
         directory = Path(tmp)
@@ -2247,6 +2324,7 @@ if __name__ == "__main__":
             thread.start()
             browser = playwright.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             try:
+                check_score_transfer(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_custom_tempo(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_break_entry(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")
                 check_score_resize(browser, f"http://127.0.0.1:{server.server_port}/example-repo/")

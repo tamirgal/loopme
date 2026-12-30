@@ -1,3 +1,4 @@
+import { ScoreTransfer, ScoreImportPage } from './ScoreTransfer';
 import { PlaybackSpeed } from './PlaybackSpeed';
 import { scoreTempo } from '../../shared/scoreTempo';
 import { ScoreButtons, useScoreDisplay } from './ScoreDisplay';
@@ -42,6 +43,7 @@ const emptyScore: ScoreNote[] = [];
 
 /** `#/` = landing; `#/video/<videoId>` = the player. `?sim=1` swaps in the simulated player (tests only). */
 export function PracticePage({ videoId, navigate, route }: { route?: string; videoId: string | null; navigate: (p: string) => void }) {
+  if (route?.startsWith('#/score-import/')) return <ScoreImportPage key={route} route={route}/>;
   if (route?.startsWith('#/practice-video/') || route?.startsWith('#/assignment/')) return <PracticeLists key={route} route={route}/>;
   if (route && /^#\/lists(?:[/?]|$)/.test(route)) return <PracticeLists key={route} route={route}/>;
   if (route && /^#[sz][0-9]/.test(route)) return <SharedLibrary key={route} route={route} renderVideo={(snapshot, actions) => <PlayerView videoId={snapshot.videoId} snapshot={snapshot} shareActions={actions} navigate={navigate} />} />;
@@ -574,6 +576,7 @@ function PlayerView({ snapshot, shareActions, videoId: videoIdOrNull, engine = n
                 {ordered.filter(item => item.endMs !== null && !item.id.startsWith('tmp-')).map(item =>
                   <option key={item.id} value={item.id}>{item.name} · {fmtTime(item.startMs, true)}</option>)}
               </select>
+              <ScoreTransfer key={scorable.id} videoId={videoId!} loop={scorable} apply={scoreHistory.batch}/>
             </header>
             <ScoreEditor videoToggleRef={editorVideoToggle} key={videoId + scorable.id} instrument={instrument} setInstrument={rememberInstrument}
             loop={scorable} pos={playerReady ? s.posMs : draftPosition} playing={s.playing} position={() => playerReady ? s.currentMs.current() : draftPosition}

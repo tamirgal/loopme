@@ -1,3 +1,4 @@
+import { prepareScoreUpdate, type ScoreUpdate } from '../../shared/scoreTransfer';
 import { isNewSubdivision } from '../../shared/scoreBars';
 import { matchesPitch, selectionChanges, type ScoreChange, type SelectionCommand, noteSchema, noteOrder, shiftedNoteTiming, latestNoteStart, type ScoreNote } from '../../shared/score';
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb';
@@ -229,14 +230,17 @@ async function allVideos() {
   return videos.map(v => assemble(v, groups.get(v.videoId) ?? []));
 }
 type StatePatch = Partial<Pick<Video,'tags'|'tagsRev'|'range'|'speed'|'title'|'channel'|'artist'|'durationMs'|'lastLoopId'>> & { positionMs?: number };
-async function writeScoreChanges(videoId: string, loopId: string, request: ScoreChange[] | SelectionCommand) {
+async function writeScoreChanges(videoId: string, loopId: string, request: ScoreChange[] | SelectionCommand | ScoreUpdate) {
   return transaction('readwrite', async tx => {
     const store = tx.objectStore('items');
     const item = await store.get([videoId, loopId]);
     if (!item || item.endMs === null) throw new Error('Select a saved loop to edit its score.');
     const loopEnd = item.endMs;
     const notes = item.score ?? [];
-    const changes = Array.isArray(request) ? request : selectionChanges(request, notes, item.startMs, loopEnd);
+    const changes = Array.isArray(request) ? request
+      : 'format' in request ? prepareScoreUpdate(videoId, item, request).changes
+      : selectionChanges(request, notes, item.startMs, loopEnd);
+    if (!changes.length) return { score: notes, edits: [] };
     const ids = new Set(changes.map(change => change.id));
     const original = new Map(notes.map(note => [note.id, note]));
     const score = notes.filter(note => !ids.has(note.id));

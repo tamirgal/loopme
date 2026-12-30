@@ -2,6 +2,8 @@
 
 For requests to create a named practice loop from a YouTube video and two times, use the [loopme-loop skill](.agents/skills/loopme-loop/SKILL.md).
 
+For requests to transcribe or refine the score of a saved loop using authorized audio or video, use the [loopme-transcribe skill](.agents/skills/loopme-transcribe/SKILL.md).
+
 ## Working with main and deployed code
 
 Agents must make all repository changes in a separate, task-specific Git worktree on a dedicated branch. This includes code, tests, documentation, and configuration. Before editing, fetch `origin` and create the worktree from `origin/main`, or resume the existing worktree for that task. Keep the primary LoopMe checkout clean and on `main`. If another session has edits there, leave them in place and continue in the task worktree.

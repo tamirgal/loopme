@@ -1,3 +1,4 @@
+import type { ScoreUpdate } from '../../shared/scoreTransfer';
 import type { ScoreChange, SelectionCommand } from '../../shared/score';
 import { useYouTubeHost } from './youtubeHost';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -552,7 +553,7 @@ export function usePracticeSession({ videoId: videoIdOrNull, engine = null, sim,
     flash(which === 'end' && isPoint(loop) ? `“${loop.name}” is now a loop (B added at ${fmtTime(res.ms, true)})` : `“${loop.name}” ${which === 'start' ? 'start' : 'end'} set to ${fmtTime(res.ms, true)}`);
     return null;
   }, [sync, setRange]);
-  async function writeScoreChanges(loopId: string, changes: ScoreChange[] | SelectionCommand) {
+  async function writeScoreChanges(loopId: string, changes: ScoreChange[] | SelectionCommand | ScoreUpdate) {
     const { score, edits } = await api.writeScoreChanges(videoId, loopId, changes);
     if (recordFor.current === videoId) setLoops(rows => rows.map(row => row.id === loopId ? { ...row, score } : row));
     return edits;

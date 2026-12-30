@@ -472,3 +472,11 @@ sup.sc-chord-quality {position:relative;top:-.38em;vertical-align:baseline}
 .sc-fretboard-bend .sc-bend-string {fill:none;stroke:var(--sc-current);stroke-width:2;stroke-linecap:round}
 .sc-fretboard-bend .sc-bend-direction {fill:none;stroke:var(--sc-current);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .sc-fretboard-bend .sc-bend-peak {fill:var(--sc-current);stroke:var(--sc-neck-bottom);stroke-width:1.2}
+.sc-transfer-panel {order:2;flex-basis:100%;min-width:0;padding:12px;border:1px solid var(--char-line);border-radius:8px;overflow-wrap:anywhere}
+.sc-transfer-actions {display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+.pr .sc-transfer-panel button,.pr .sc-editor-heading > button,.pr .sc-transfer-page button {min-height:44px}
+.sc-transfer-panel textarea {display:block;width:100%;box-sizing:border-box;margin-block:8px;resize:vertical;font:inherit;color:inherit;background:var(--char2);border:1px solid var(--char-line);border-radius:6px;padding:8px}
+.sc-transfer-preview p {margin-block:8px}
+.sc-transfer-page {max-width:640px;margin:auto;padding:20px;overflow-wrap:anywhere}
+
+.pr button.sc-transfer-apply {background:#ffb549;color:#25251f;border-color:#ffb549;font-weight:600}

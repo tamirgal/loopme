@@ -513,7 +513,7 @@ export function ScoreEditor({
     const section = consoleRef.current?.closest('section');
     function shortcut(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
-      if (e.defaultPrevented || target?.closest('input, textarea, select, [contenteditable=true]')) return;
+      if (e.defaultPrevented || target?.closest('input, textarea, select, [contenteditable=true], .sc-transfer-panel, .sc-transfer-trigger')) return;
       const key = e.key.toLowerCase();
       const command = e.ctrlKey || e.metaKey;
       if (key === 'escape' && graceDraft && !savingGrace) setGraceDraft(null);
@@ -539,7 +539,7 @@ export function ScoreEditor({
     function space(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
       if (e.key !== ' ' || e.altKey || e.ctrlKey || e.metaKey ||
-          el?.closest('textarea,select,[contenteditable=true],input:not([type=range])')) return;
+          el?.closest('textarea,select,[contenteditable=true],input:not([type=range]),.sc-transfer-panel,.sc-transfer-trigger')) return;
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) {

@@ -1,8 +1,9 @@
+import type { ScoreUpdate } from '../../shared/scoreTransfer';
 import { useMemo, useReducer } from 'react';
 import type { ScoreChange, SelectionCommand, ScoreNote } from '../../shared/score';
 
 type Edit = { id: string; before: ScoreNote | null; after: ScoreNote | null };
-type Write = (changes: ScoreChange[] | SelectionCommand) => Promise<Edit[]>;
+type Write = (changes: ScoreChange[] | SelectionCommand | ScoreUpdate) => Promise<Edit[]>;
 type History = { edits: Edit[][]; cursor: number; queue: Promise<void> };
 
 export function useScoreHistory(session: string | null, loopId: string, write: Write) {
@@ -19,7 +20,7 @@ export function useScoreHistory(session: string | null, loopId: string, write: W
     current.queue = operation.catch(() => {});
     return operation;
   }
-  function batch(changes: ScoreChange[] | SelectionCommand) {
+  function batch(changes: ScoreChange[] | SelectionCommand | ScoreUpdate) {
     return enqueue(async () => {
       const edit = (await write(changes)).filter(e => JSON.stringify(e.before) !== JSON.stringify(e.after));
       if (!edit.length) return;

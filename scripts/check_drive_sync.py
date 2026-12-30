@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import subprocess
 import tempfile
 import threading
@@ -184,6 +185,22 @@ def cue_button(page, kind, text):
     return page.get_by_role("button", name=f"Edit {kind}: {text}", exact=True)
 
 
+def import_score_note(page):
+    score = page.get_by_role("region", name="Free-time score")
+    score.get_by_role("button", name="Score JSON", exact=True).click()
+    with page.expect_download() as download:
+        score.get_by_role("button", name="Export score JSON").click()
+    context = json.loads(download.value.path().read_text())
+    event = dict(id=str(uuid4()), midi=60, at=context["startMs"], release=None, string=2, fret=5)
+    helper = runpy.run_path(str(ROOT / ".agents/skills/loopme-transcribe/scripts/prepare_score.py"))["prepare"]
+    update = helper(context, "patch", [dict(action="add", event=event)])
+    score.get_by_role("button", name="Import score JSON").click()
+    score.locator('input[type=file]').set_input_files(dict(name="update.json",mimeType="application/json",buffer=json.dumps(update).encode()))
+    score.get_by_role("button", name="Apply update").click()
+    expect(score.locator(".sc-tone")).to_have_count(1)
+    score.get_by_role("button", name="Score JSON", exact=True).click()
+
+
 def benchmark_catchup(mock, laptop, client, url):
     """Measure an already-authorized foreground phone, from network return to confirmed upload."""
     edit = next(f for f in mock.files.values() if f["metadata"]["appProperties"]["kind"] == "edits")
@@ -313,7 +330,7 @@ def run(browser, url, trial=False, benchmark=False):
             expect(key).to_have_value("G minor")
             head = laptop.get_by_role("slider", name="Score playhead")
             head.press("Home")
-            laptop.get_by_role("button", name="C4, string 3, fret 5", exact=True).click()
+            import_score_note(laptop)
             laptop.get_by_role("region", name="Free-time score").get_by_role(
                 "button", name="C4 at 1000 milliseconds", exact=True).press("Enter")
             laptop.get_by_role("button", name="Add grace notes", exact=True).click()
@@ -652,8 +669,7 @@ def run(browser, url, trial=False, benchmark=False):
         expect(laptop_star).to_have_attribute("aria-pressed", "false", timeout=35000)
         laptop.get_by_role("button", name="Edit score", exact=True).click()
         score = laptop.get_by_role("region", name="Free-time score")
-        score.get_by_role("slider").press("Home")
-        score.get_by_role("button", name="C4, string 3, fret 5", exact=True).click()
+        import_score_note(laptop)
         phone.goto(url + "#/video/bbbbbbbbbbb?sim=1")
         phone.get_by_test_id("loop-row").filter(has=phone.locator('[data-kind="loop"]')).locator(".pr-loop-row").click()
         show = phone.get_by_role("button", name="Show score", exact=True)
